@@ -5,7 +5,7 @@
 
 
 
-var HQCHART_VERSION="1.1.15947";
+var HQCHART_VERSION="1.1.15955";
 
 function PrintHQChartVersion()
 {

@@ -21335,6 +21335,9 @@ function ScriptIndex(name,script,args,option)
         
         this.SetChartIndexName(line);
         hqChart.ChartPaint.push(line);
+
+        if (hqChart.DetectWarningLine) hqChart.DetectWarningLine({ Type:1, Chart:line, WindowIndex:windowIndex });
+
     }
 
     this.CreateArea=function(hqChart, windowIndex, varItem, id)
@@ -21773,6 +21776,8 @@ function ScriptIndex(name,script,args,option)
 
         this.SetChartIndexName(chart);
         hqChart.ChartPaint.push(chart);
+
+        if (hqChart.DetectWarningLine) hqChart.DetectWarningLine({ Type:1, Chart:chart, WindowIndex:windowIndex });
     }
 
     this.CreateLineStick=function(hqChart,windowIndex,varItem,id)
@@ -21876,6 +21881,8 @@ function ScriptIndex(name,script,args,option)
         
         this.SetChartIndexName(chart);
         hqChart.ChartPaint.push(chart);
+
+        if (hqChart.DetectWarningLine) hqChart.DetectWarningLine({ Type:1, Chart:chart, WindowIndex:windowIndex });
     }
 
     this.CreateBand=function(hqChart,windowIndex,varItem,id)

@@ -1086,7 +1086,18 @@ class JSDialogAlertSetting extends IJSDialogAdvancedSetting
         if (cond.Compare)
         {
             var item=cond.Compare
-            if (IFrameSplitOperator.IsNumber(item.Value)) this.ValueInput.value=item.Value.toFixed(dec);
+            if (item.Type===JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT || item.Type===JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT)
+            {
+                if (IFrameSplitOperator.IsNumber(item.DeltaValue)) this.ValueInput.value=(item.DeltaValue*100).toFixed(2);
+            }
+            else if (item.Type===JSCHART_WARINGLINE_ID.MOVING_UP || item.Type===JSCHART_WARINGLINE_ID.MOVING_DOWN)
+            {
+                if (IFrameSplitOperator.IsNumber(item.DeltaValue)) this.ValueInput.value=item.DeltaValue.toFixed(dec);
+            }
+            else
+            {
+                if (IFrameSplitOperator.IsNumber(item.Value)) this.ValueInput.value=item.Value.toFixed(dec);
+            }
             this.CompareTypeDOM.value=item.Type;
             this.DataBackUp.Condition.Compare=CloneData(item);
         }
@@ -1176,6 +1187,8 @@ class JSDialogAlertSetting extends IJSDialogAdvancedSetting
 
     Close()
     {
+        this.ChartPicture=null;
+        this.DataBackUp=null;
         this.ClearDelayTimer();
         this.Hidden();
     }
@@ -1194,13 +1207,33 @@ class JSDialogAlertSetting extends IJSDialogAdvancedSetting
         var condition=
         { 
             Index:index, 
-            Compare:{ Type:compareType, Value:value }
-        };   
+            Compare:{ Type:compareType, Value:null, DeltaValue:null }
+        };  
+        
+        var bUpdateValue=false;
+        switch (compareType)
+        {
+            case JSCHART_WARINGLINE_ID.MOVING_UP:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN:
+                condition.Compare.DeltaValue = value;
+                bUpdateValue=true;
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
+                // 界面输入百分比，内部存小数
+                condition.Compare.DeltaValue = value / 100;
+                bUpdateValue=true;
+                break;
+            default:
+                // CROSSING / CROSSING_UP / CROSSING_DOWN / GREATER_THAN / LESS_THAN
+                condition.Compare.Value = value;
+                break;
+        }
 
-        var drawPictrue=
+        var drawPicture=
         { 
             Name:name,
-            ClassName:"ChartDrawWarningLine",    
+            ClassName:"ChartDrawWarningLine",
             LineColor:color,             
             Value:[ { XValue:0, YValue:value, DeltaValue:null } ],    
             FrameID:this.FrameID,
@@ -1209,7 +1242,8 @@ class JSDialogAlertSetting extends IJSDialogAdvancedSetting
 
         if (this.HQChart)
         {
-            this.HQChart.AddChartDrawPicture(drawPictrue, { Save:true });
+            var picture=this.HQChart.AddChartDrawPicture(drawPicture, { Save:true });
+            if (bUpdateValue && picture) picture.UpdateConditionValue();
             this.HQChart.Draw();
         }
 
@@ -1266,12 +1300,64 @@ class JSDialogAlertSetting extends IJSDialogAdvancedSetting
     {
         if (!IFrameSplitOperator.IsNumber(yValue)) return;
         if (this.Type!==1) return;
-        if (!this.ChartPicture) return;
-        if (this.ChartPicture.Value[0]===yValue) return;
+        if (!this.ChartPicture || !this.ChartPicture.ConditionConfig) return;
+        var compare=this.ChartPicture.ConditionConfig.Compare;
+        var index=this.ChartPicture.ConditionConfig.Index;
+        if (!compare ||!index) return;
+        if (index.Type!==0 && index.Type!==1)  return;
+        
+        var compareType=compare.Type;
+        switch(compareType)
+        {
+            case JSCHART_WARINGLINE_ID.MOVING_UP:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN:
+                compare.DeltaValue=yValue;
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
+                compare.DeltaValue=yValue/100;
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            default:
+                compare.Value=yValue;
+                this.ChartPicture.Value[0].YValue=yValue;
+                this.ChartPicture.ValueToPoint(); 
+                this.HQChart.Draw();
+                break;
+        }
+    }
 
-        this.ChartPicture.Value[0].YValue=yValue;
-        this.ChartPicture.ValueToPoint(); 
-        this.HQChart.Draw();
+    UpdateConditionValue(index)
+    {
+        if (index.Type===1)
+        {
+            var chart=this.GetCurrnetIndexChart();
+            this.ChartPicture.UpdateChartIndexConditionValue(chart);
+        }
+        else if (index.Type===0)
+        {
+            this.ChartPicture.UpdateKLineConditionValue();
+        }
+    }
+
+    //获取指标图形实例
+    GetCurrnetIndexChart()
+    {
+        var id=Number(this.IndexDOM.value);
+        var index=this.AryIndex[id];
+        if (!index || index.Type!==1) return null;
+
+        for(let i=0;i<this.HQChart.ChartPaint.length;++i)
+        {
+            var item=this.HQChart.ChartPaint[i];
+            if (item.ChartFrame.Identify!=index.WindowIndex) continue;
+            if (item.IndexID===index.ID && item.Name===index.ValueID) return item;
+        }
+
+        return null;
     }
 
     DelayModifyLineYValue()
@@ -1286,6 +1372,8 @@ class JSDialogAlertSetting extends IJSDialogAdvancedSetting
 
     ModifyLineName(name)
     {
+        if (!this.ChartPicture) return;
+        
         if (IFrameSplitOperator.IsString(name)) this.ChartPicture.Name=name;
         else this.ChartPicture.Name=null;
     }
@@ -1306,9 +1394,39 @@ class JSDialogAlertSetting extends IJSDialogAdvancedSetting
     {
         const value = Number(e.target.value);   
         if (this.Type!==1) return;
-        if (!this.ChartPicture) return;
+        if (!this.ChartPicture || !this.ChartPicture.ConditionConfig) return;
 
-        this.ChartPicture.ConditionConfig.Compare.Type=value;
+        var dec=GetfloatPrecision(this.ChartPicture.Symbol);  //小数位数
+        var compare=this.ChartPicture.ConditionConfig.Compare;
+        var index=this.ChartPicture.ConditionConfig.Index;
+        compare.Type=value;
+        switch(value)
+        {
+            case JSCHART_WARINGLINE_ID.MOVING_UP:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN:
+                compare.DeltaValue=0;
+                this.ValueInput.value=compare.DeltaValue.toFixed(dec);
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
+                compare.DeltaValue=0;
+                this.ValueInput.value=compare.DeltaValue.toFixed(2);
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            case JSCHART_WARINGLINE_ID.CROSSING:
+            case JSCHART_WARINGLINE_ID.CROSSING_UP:
+            case JSCHART_WARINGLINE_ID.CROSSING_DOWN:
+            case JSCHART_WARINGLINE_ID.GREATER_THAN:
+            case JSCHART_WARINGLINE_ID.LESS_THAN:
+                this.ValueInput.value=compare.Value.toFixed(dec);
+                this.ChartPicture.Value[0].YValue=compare.Value;
+                this.ChartPicture.ValueToPoint(); 
+                this.HQChart.Draw();
+                break;
+        }
     }
 }
 
@@ -2916,6 +3034,138 @@ class JSDialogLineSetting extends IJSDialogAdvancedSetting
 IJSDialogAdvancedSetting.MapClass.set(JSDialogAlertSetting.CLASS_NAME, { Create:function(){ return new JSDialogAlertSetting() }});
 IJSDialogAdvancedSetting.MapClass.set(JSDialogTextSetting.CLASS_NAME, { Create:function(){ return new JSDialogTextSetting() }});
 IJSDialogAdvancedSetting.MapClass.set(JSDialogLineSetting.CLASS_NAME, { Create:function(){ return new JSDialogLineSetting() }});
+
+
+
+class JSMessageTooltip
+{
+    constructor()
+    {
+        this.ClassName="JSMessageTooltip";
+        this.HQChart = null;
+        this.DivDialog = null;
+        this.TextDOM=null;  //文字显示
+        this.CloseButton = null; // 关闭按钮
+        this.Timer = null; // 自动消失定时器
+        this.IsTransitionBind = false;
+    }
+
+    Create()
+    {
+        if(this.DivDialog) return;
+
+        this.CreateDialog();
+        this.BindControl();
+    }
+
+    GetTemplateHtml()
+    {
+        var html = `
+        <div class="UMyChart_MessageTooltip_Div">
+            <span class="js-toast-text"></span>
+            <span class="UMyChart_MessageTooltip_Close js-toast-close">×</span>
+        </div>`;
+        return html;
+    }
+
+    CreateDialog()
+    {
+        if(this.DivDialog) return;
+
+        let html = this.GetTemplateHtml();
+        let div = document.createElement("div");
+        div.innerHTML = html;
+        this.DivDialog = div.firstElementChild;
+        document.body.appendChild(this.DivDialog);
+    }
+
+    Inital(chart, option)
+    {
+        this.HQChart = chart;
+    }
+
+
+    Destroy()
+    {
+        this.ClearTimer();
+
+        if (this.DivDialog) 
+        {
+            if (document && document.body && document.body.removeChild) document.body.removeChild(this.DivDialog);
+            this.DivDialog=null;
+        }
+    }
+
+     //隐藏窗口
+    Hidden()
+    {
+        if(this.DivDialog)
+        {
+            this.DivDialog.style.visibility = "hidden";
+        }
+    }
+
+    Close()
+    {
+        this.Hidden();
+        this.ClearTimer();
+    }
+
+    Show(x, y, option)
+    {
+        if(!this.DivDialog) this.Create();
+        this.ClearTimer();
+        this.TextDOM.innerText = option.Text;
+        this.DivDialog.style.visibility = "visible";
+        this.DivDialog.style.opacity = "1";
+
+        if (option.BGColor) this.DivDialog.style.backgroundColor = option.BGColor;
+        else this.DivDialog.style.backgroundColor = "";  // 不传 BGColor 时清空，恢复css默认样式
+
+        var delay=5000;
+        if (IFrameSplitOperator.IsPlusNumber(option.Delay)) delay=option.Delay;
+        this.Timer = setTimeout(()=>
+        {
+            this.DivDialog.style.opacity = "0";
+            this.Timer = null;
+        }, delay);
+    }
+
+    BindControl()
+    {
+        this.TextDOM = this.DivDialog.querySelector(".js-toast-text");
+        this.CloseButton = this.DivDialog.querySelector(".js-toast-close");
+
+        if (!this.IsTransitionBind)
+        {
+            this.DivDialog.addEventListener('transitionend', (e) =>
+            {
+                if (e.propertyName === 'opacity')
+                {
+                    if (parseFloat(this.DivDialog.style.opacity) === 0)
+                    {
+                        this.Hidden();
+                    }
+                }
+            });
+            this.IsTransitionBind = true;
+        }
+
+        this.CloseButton.onclick = ()=>{ 
+            this.Close(); 
+        };
+    }
+
+    ClearTimer()
+    {
+        if (this.Timer)
+        {
+            clearTimeout(this.Timer);
+            this.Timer = null;
+        }
+    }
+
+}
 
 
 

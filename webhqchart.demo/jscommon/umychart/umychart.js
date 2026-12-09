@@ -6026,6 +6026,9 @@ function JSChart(divElement, bOffscreen, bCacheCanvas)
         if (option.SearchIndexDialog && option.SearchIndexDialog.Enable)
             chart.InitalSearchIndexDialog(option.SearchIndexDialog);
 
+        if (option.MessageTooltip && option.MessageTooltip.Enable)
+            chart.InitalMessageTooltip(option.MessageTooltip);
+
         if (option.DrawToolAdvancedSetting)
         {
             var item=option.DrawToolAdvancedSetting;
@@ -7043,6 +7046,8 @@ var JSCHART_EVENT_ID=
 
     ON_HIDE_ALL_POP_DIV:181,        //隐藏所有弹框div
 
+    ON_WARNING_LINE_TRIGGER:182,      //预警线触发
+
     //工具条
     ON_CLICK_STATUSBAR_ITEM:301,
     ON_RCLICK_STATUSBAR_ITEM:302,
@@ -7639,7 +7644,7 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
     this.DialogModifyIndexParam;    //指标参数修改
     this.SmallFloatTooltipGroup; //小浮框tooltip信息集合
     this.JSToolbarTooltip;      //指标标题工具栏tooltip信息
-    this.DialogAlertSetting;
+    this.MessageTooltip;
 
     this.MapDrawToolAdSetting=new Map();    //画图工具高级设置框 key=classname
 
@@ -7911,6 +7916,15 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
         this.DialogSearchIndex.Create();
     }
 
+    this.InitalMessageTooltip=function(option)
+    {
+        if (this.MessageTooltip) return;
+
+        this.MessageTooltip=new JSMessageTooltip();
+        this.MessageTooltip.Inital(this, option);
+        this.MessageTooltip.Create();
+    }
+
     this.InitalModifyIndexParamDialog=function(option)
     {
         if (this.DialogModifyIndexParam) return;
@@ -8031,6 +8045,13 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
         this.DialogDrawTool.Show(left,top);
     }
 
+    this.ShowMessageTooltip=function(x,y, option)
+    {
+        if (!this.MessageTooltip) return;
+
+        this.MessageTooltip.Show(x, y, option);
+    }
+
     this.IsShowDrawToolDialog=function()
     {
         if (!this.DialogDrawTool) return false;
@@ -8142,6 +8163,14 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
 
         this.DialogDrawTool.Destroy();
         this.DialogDrawTool=null;
+    }
+
+    this.DestroyMessageTooltip=function()
+    {
+        if (!this.MessageTooltip) return;
+
+        this.MessageTooltip.Destroy();
+        this.MessageTooltip=null;
     }
 
     this.DestroyModifyIndexParamDialog=function()
@@ -8318,6 +8347,7 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
         this.DestroyModifyDrawDialog();
         this.DestroyAlertSettingDialog();
         this.DestroySelectRectDialog();
+        this.DestroyMessageTooltip();
 
         this.DestroyPopMenu();
 
@@ -14070,6 +14100,26 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
         return aryData;
     }
 
+    this.GetChartIndexWarningLine=function(chart, windowIndex)
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.ChartDrawPicture)) return null;
+
+        var aryData=[];
+        for(var i=0;i<this.ChartDrawPicture.length; ++i)
+        {
+            var item=this.ChartDrawPicture[i];
+            if (item.ClassName!="ChartDrawWarningLine") continue;
+            if (!item.ConditionConfig || !item.ConditionConfig.Index) continue;
+            var index=item.ConditionConfig.Index;
+            if (index.Type!==1) continue;
+            if (index.WindowIndex!=windowIndex) continue;
+            if (index.ID!=chart.IndexID || index.ValueID!=chart.Name) continue;
+            aryData.push(item);
+        }
+
+        return aryData;
+    }
+
     // 保存图片
     this.SaveToImage = function (format,colorGB) 
     {
@@ -17828,30 +17878,121 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
         return result;
     }
 
-    //预警线检测 data={ Type:, KData, AryData: }
+    //预警线检测 K线 data={ Type:0, KData, AryData: }
+    //          指标 data={ Type:1, Chart:图形实例, WindowIndex }
     this.DetectWarningLine=function(data, option)
     {
         if (!data) return false;
+        
 
-        var aryData=[];
-        //K线预警线
-        if (data.Type===0 && data.KData && IFrameSplitOperator.IsNonEmptyArray(data.KData.Data))
+        var aryLine=[];
+        
+        if (data.Type===0)  //K线预警线
         {
+            if (!data.KData || !IFrameSplitOperator.IsNonEmptyArray(data.KData.Data)) return false;
+
             var aryData=this.GetKLineWarningLine();
             if (!IFrameSplitOperator.IsNonEmptyArray(aryData)) return false;
 
             for(var i=0;i<aryData.length;++i)
             {
                 var item=aryData[i];
-                if (!item.CheckKLineCondition()) continue;
-                aryData.push(item);
+                if (!item.ConditionConfig || !item.ConditionConfig.Index) continue;
+                var index=item.ConditionConfig.Index;
+                if (index.Type===0 && item.CheckKLineCondition())
+                    aryLine.push(item);
+            }
+        }
+        else if (data.Type===1) //指标预警线
+        {
+            if (!data.Chart) return false;
+            var aryData=this.GetChartIndexWarningLine(data.Chart, data.WindowIndex);
+            if (!IFrameSplitOperator.IsNonEmptyArray(aryData)) return false;
+
+            for(var i=0;i<aryData.length;++i)
+            {
+                var item=aryData[i];
+                if (item.CheckChartIndexCondition(data.Chart))
+                    aryLine.push(item);
             }
         }
 
-        if (IFrameSplitOperator.IsNonEmptyArray(aryData))   //发送预警信息
+        var event=this.GetEventCallback(JSCHART_EVENT_ID.ON_WARNING_LINE_TRIGGER);
+        if (event && event.Callback && IFrameSplitOperator.IsNonEmptyArray(aryLine))   //发送预警信息
         {
-
+            var sendData={ Type:data.Type, KData:data.KData, AryLine:aryLine, Option:option };
+            event.Callback(event, sendData, this);
         }
+    }
+
+    //更新预警线数据 data={ Type:}
+    this.UpdateWarningLineValue=function(data)
+    {
+        //K线预警线
+        if (data.Type===0)
+        {
+            var aryData=this.GetKLineWarningLine();
+            if (!IFrameSplitOperator.IsNonEmptyArray(aryData)) return;
+            for(var i=0;i<aryData.length;++i)
+            {
+                var item=aryData[i];
+                if (!item.ConditionConfig || !item.ConditionConfig.Index) continue;
+                var index=item.ConditionConfig.Index;
+                if (index.Type===0) item.UpdateKLineConditionValue();
+            }
+        }
+        else if (data.Type===1) //指标预警线
+        {
+            if (!data.Chart) return;
+            var aryData=this.GetChartIndexWarningLine(data.Chart, data.WindowIndex);
+            if (!IFrameSplitOperator.IsNonEmptyArray(aryData)) return;
+            for(var i=0;i<aryData.length;++i)
+            {
+                var item=aryData[i];
+                item.UpdateChartIndexConditionValue(data.Chart);
+            }
+        }
+    }
+
+    this.CreateWarningLineMenu=function(frameID, option)
+    {
+        var waringLineMenu= { Name:"设置预警线",SubMenu:[] };
+        //获取鼠标所在位置的数值
+        var y=option.Point.Y;
+        var yValue=this.Frame.GetYData(y);
+
+        if (frameID==0)
+        {
+            var index={ Type:0, Name:"K线", ID:"KLine", ValueName:"最新价", ValueID:"Close" };
+            var param={ AryIndex:[index], Compare:{ Value:yValue, Type:0 }, Stock:{ Symbol:this.Symbol, Name:this.Name }, FrameID:frameID, Type:0 };
+            var menuItem={ Name:"创建K线预警线", Data:{ ID:JSCHART_MENU_ID.CMD_CREATE_WARNING_LINE_ID, Args:[param] } };
+            waringLineMenu.SubMenu.push(menuItem);
+        }
+
+        //获取窗口对应的指标数据
+        var aryIndex=[];
+        for(var i=0;i<this.ChartPaint.length;++i)
+        {
+            var item=this.ChartPaint[i];
+            if (!item.ChartFrame || item.ChartFrame.Identify!=frameID) continue;
+            if (["Main-KLine","Minute-Line","Minute-Average-Line","Minute-Vol-Bar","Minute-BuySell-Bar"].includes(item.Name)) continue;
+            if (!ChartDrawWarningLine.IsSingleChartData(item.ClassName)) continue;
+
+            var index={ Type:1, ID:item.IndexID, Name:item.IndexName, ValueName:item.Name, ValueID:item.Name, WindowIndex:frameID };
+            aryIndex.push(index);
+        }
+
+        if (IFrameSplitOperator.IsNonEmptyArray(aryIndex))
+        {
+            //指标预警线
+            var param={ AryIndex:aryIndex, Compare:{ Value:yValue, Type:0 }, Stock:{ Symbol:this.Symbol, Name:this.Name }, FrameID:frameID, Type:0 };
+            var menuItem={ Name:"创建指标预警线", Data:{ ID:JSCHART_MENU_ID.CMD_CREATE_WARNING_LINE_ID, Args:[param] } };
+            waringLineMenu.SubMenu.push(menuItem);
+        }
+
+        if (!IFrameSplitOperator.IsNonEmptyArray(waringLineMenu.SubMenu)) return null;
+
+        return waringLineMenu;
     }
 }
 
@@ -81725,8 +81866,8 @@ function ChartDrawWarningLine()
 
     this.ConditionConfig=
     {
-        Index:{ Type:-1, Name:null, ID:null, ValueName:null, ValueID:null },    //Type:0=K线|1=指标
-        Compare:{ Type:0, Value:null, DeltaValue:null }
+        Index:{ Type:-1, Name:null, ID:null, ValueName:null, ValueID:null, WindowIndex:-1 },    //{ Type:0=K线|1=指标,  ID:"指标ID", Name:"指标名称", ValueName:"数据名称", WindowIndex:指标窗口序号 }
+        Compare:{ Type:0, Value:null, DeltaValue:null }                         // DeltaValue=点数|涨幅
     }
 
 
@@ -81765,10 +81906,92 @@ function ChartDrawWarningLine()
         if (this.ConditionConfig && this.ConditionConfig.Compare)
         {
             var compare=this.ConditionConfig.Compare;
+            var index=this.ConditionConfig.Index;
             compare.Value=this.Value[0].YValue;
+
+            if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT)
+            {
+                if (index.Type===0)
+                {
+                    var kPrev=this.GetPrevKItem();
+                    if (!kPrev) return false;
+                    compare.DeltaValue=(this.Value[0].YValue-kPrev.Close)/kPrev.Close;
+                }
+                else if (index.Type===1)
+                {
+                    var prevValue=this.GetPrevValue();
+                    if (!IFrameSplitOperator.IsNumber(prevValue) || prevValue===0) return false;
+                    compare.DeltaValue=(this.Value[0].YValue-prevValue)/prevValue;
+                }
+                
+            }
+            else if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN)
+            {
+                if (index.Type===0)
+                {
+                    var kPrev=this.GetPrevKItem();
+                    if (!kPrev) return false;
+                    compare.DeltaValue=this.Value[0].YValue-kPrev.Close;
+                }
+                else if (index.Type===1)
+                {
+                    var prevValue=this.GetPrevValue();
+                    if (!IFrameSplitOperator.IsNumber(prevValue)) return false;
+                    compare.DeltaValue=this.Value[0].YValue-prevValue;
+                }
+            }
         }
 
         return true;
+    }
+
+    this.GetPrevKItem=function()
+    {
+        if (!this.HQChart) return null;
+
+        var kData=this.HQChart.GetKData();
+        if (!kData || !IFrameSplitOperator.IsNonEmptyArray(kData.Data)) return null;
+        if (kData.Data.length<2) return null;
+
+        return kData.Data[kData.Data.length-2];
+    }
+
+
+    this.GetPrevValue=function()
+    {
+        if (!this.ConditionConfig || !this.ConditionConfig.Index || !this.ConditionConfig.Compare) return null;
+        var index=this.ConditionConfig.Index;
+        var prevValue=null;
+
+        //获取指标图形实例
+        var chart=this.GetIndexChartPaint();
+        if (!chart) return null;
+        
+        if (ChartDrawWarningLine.IsSingleChartData(chart.ClassName))
+        {
+            var data=chart.Data;
+            if (!data || !IFrameSplitOperator.IsNonEmptyArray(data.Data)) return null;
+
+            //var curValue=data.Data[data.Data.length-1];
+            prevValue=data.Data[data.Data.length-2];
+        }
+
+        return prevValue;
+    }
+
+    this.GetIndexChartPaint=function()
+    {
+        if (!this.ConditionConfig || !this.ConditionConfig.Index || !this.ConditionConfig.Compare) return null;
+        var index=this.ConditionConfig.Index;
+        for(let i=0;i<this.HQChart.ChartPaint.length;++i)
+        {
+            var item=this.HQChart.ChartPaint[i];
+            if (item.ChartFrame.Identify!=index.WindowIndex) continue;
+            if (item.IndexID===index.ID && item.Name===index.ValueID)
+                return item;
+        }
+
+        return null;
     }
 
     this.Draw=function()
@@ -81849,6 +82072,9 @@ function ChartDrawWarningLine()
     {
         if (!this.ConditionConfig || !this.ConditionConfig.Compare) return "";
 
+        var index=this.ConditionConfig.Index;
+        var name=`${index.Name? index.Name: index.ID? index.ID: ""}-${index.ValueName? index.ValueName: index.ValueID? index.ValueID: ""}`;
+
         var compare=this.ConditionConfig.Compare;
         const MAP_NAME=new Map(
             [
@@ -81866,8 +82092,7 @@ function ChartDrawWarningLine()
 
         if (!MAP_NAME.has(compare.Type)) return "";
 
-        return MAP_NAME.get(compare.Type).Explain+" ";
-
+        return name+" "+MAP_NAME.get(compare.Type).Explain+" ";
     }
 
     this.DrawLabel=function(aryPoint, rtClient)
@@ -81882,9 +82107,48 @@ function ChartDrawWarningLine()
         var xCenter=rtClient.Left+(rtClient.Right-rtClient.Left)/2;
 
         var compare=this.ConditionConfig.Compare;
+        var index=this.ConditionConfig.Index;
         var config=this.LabelConfig;
-
-        var text=`${this.GetCompareExplain()}${yValue.toFixed(2)}`;
+        if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN)
+        {
+            var value=null;
+            if (index.Type===0)
+            {
+                var kPrvItem=this.GetPrevKItem();
+                var value=compare.DeltaValue;
+                if (kPrvItem) value=yValue-kPrvItem.Close;
+            }
+            else if (index.Type===1)
+            {
+                var prevValue=this.GetPrevValue();
+                var value=compare.DeltaValue;
+                if (IFrameSplitOperator.IsNumber(prevValue)) value=yValue-prevValue;
+            }
+            var text=`${this.GetCompareExplain()}${IFrameSplitOperator.IsNumber(value)?value.toFixed(2):"--.--"}`;
+        }
+        else if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT)
+        {
+            var value=null;
+            if (index.Type===0)
+            {
+                 var kPrvItem=this.GetPrevKItem();
+                var value=compare.DeltaValue;
+                if (kPrvItem) value=(yValue-kPrvItem.Close)/kPrvItem.Close;
+            }
+            else if (index.Type===1)
+            {
+                var prevValue=this.GetPrevValue();
+                var value=compare.DeltaValue;
+                if (IFrameSplitOperator.IsNumber(prevValue) && prevValue!==0) value=(yValue-prevValue)/prevValue;
+            }
+           
+            var text=`${this.GetCompareExplain()}${IFrameSplitOperator.IsNumber(value)?(value*100).toFixed(2):"--.--"}%`;
+        }
+        else
+        {
+            var text=`${this.GetCompareExplain()}${yValue.toFixed(2)}`;
+        }
+        
         this.Canvas.font=config.Font;
         var textHeight=this.Canvas.measureText("擎").width;
         var textWidth=this.Canvas.measureText(text).width;
@@ -81930,10 +82194,21 @@ function ChartDrawWarningLine()
         this.Canvas.fill();
     }
 
+    this.UpdateConditionValue=function()
+    {
+        if (!this.ConditionConfig || !this.ConditionConfig.Index || !this.ConditionConfig.Compare) return false;
+        var index=this.ConditionConfig.Index;
+        if (index.Type===0) return this.UpdateKLineConditionValue();
+        else if (index.Type===1) return this.UpdateChartIndexConditionValue();
+        else return false;
+    }
+
     this.UpdateKLineConditionValue=function()
     {
         if (!this.ConditionConfig || !this.ConditionConfig.Index || !this.ConditionConfig.Compare) return false;
         var index=this.ConditionConfig.Index;
+        if (index.Type!==0) return false;
+
         var compare=this.ConditionConfig.Compare;
 
         if ([JSCHART_WARINGLINE_ID.MOVING_UP,JSCHART_WARINGLINE_ID.MOVING_DOWN,
@@ -81950,7 +82225,7 @@ function ChartDrawWarningLine()
         var kCurrent=kData.Data[kData.Data.length-1];
         var kPrev=kData.Data[kData.Data.length-2];
 
-        switch(cond.Type)
+        switch(compare.Type)
         {
             case JSCHART_WARINGLINE_ID.MOVING_UP:
                 compare.Value=kPrev.Close+delta;
@@ -81963,6 +82238,59 @@ function ChartDrawWarningLine()
                 break;
             case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
                 compare.Value=kPrev.Close*(1-delta);
+                break;
+        }
+
+        this.Value[0].YValue=compare.Value;
+        this.ValueToPoint();
+
+        return true;
+    }
+
+    this.UpdateChartIndexConditionValue=function(chart)
+    {
+        if (!this.ConditionConfig || !this.ConditionConfig.Index || !this.ConditionConfig.Compare) return false;
+        var index=this.ConditionConfig.Index;
+        if (index.Type!==1) return false;
+
+        var compare=this.ConditionConfig.Compare;
+
+        if ([JSCHART_WARINGLINE_ID.MOVING_UP,JSCHART_WARINGLINE_ID.MOVING_DOWN,
+            JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT,JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT].indexOf(compare.Type)<0) return false;
+
+        if (!IFrameSplitOperator.IsNumber(compare.DeltaValue)) return false;
+        var delta=compare.DeltaValue;
+
+        if (!chart) chart=this.GetIndexChartPaint();
+        if (!chart) return false;
+
+        var curValue=null, prevValue=null;
+        if (ChartDrawWarningLine.IsSingleChartData(chart.ClassName))
+        {
+            var data=chart.Data;
+            if (!data || !IFrameSplitOperator.IsNonEmptyArray(data.Data)) return false;
+
+            curValue=data.Data[data.Data.length-1];
+            prevValue=data.Data[data.Data.length-2];
+        }
+        else
+        { 
+            return false;
+        }
+
+        switch(compare.Type)
+        {
+            case JSCHART_WARINGLINE_ID.MOVING_UP:
+                compare.Value=prevValue+delta;
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN:
+                compare.Value=prevValue-delta;
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT:
+                compare.Value=prevValue*(1+delta);
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
+                compare.Value=prevValue*(1-delta);
                 break;
         }
 
@@ -81987,6 +82315,30 @@ function ChartDrawWarningLine()
         if (index.Type!==0 || index.ID!="KLine" || index.ValueID!="Close") return false;
 
         return this.CheckCondition(compare.Type, kCurrent.Close, kPrev.Close);
+    }
+
+    //图形指标
+    this.CheckChartIndexCondition=function(chart)
+    {
+        if (!chart) return false;
+        if (!this.ConditionConfig || !this.ConditionConfig.Index || !this.ConditionConfig.Compare) return false;
+        var compare=this.ConditionConfig.Compare;
+        var index=this.ConditionConfig.Index;
+
+        if (ChartDrawWarningLine.IsSingleChartData(chart.ClassName))
+        {
+            var data=chart.Data;
+            if (!data || !IFrameSplitOperator.IsNonEmptyArray(data.Data)) return false;
+            if (data.Data.length<2) return false;
+            var current=data.Data[data.Data.length-1];
+            var prev=data.Data[data.Data.length-2];
+
+            return this.CheckCondition(compare.Type, current, prev);
+        }
+        else
+        {
+            return false;
+        }
     }
 
 
@@ -82036,6 +82388,11 @@ function ChartDrawWarningLine()
     {
         return prev >= lineValue && current < lineValue;
     }
+}
+
+ChartDrawWarningLine.IsSingleChartData=function(className)
+{
+    return ["ChartLine","ChartVolStick","ChartStick"].includes(className);
 }
 
 //画图工具-volume profile fixed range
@@ -93851,6 +94208,7 @@ function KLineChartContainer(uielement,OffscreenElement, cacheElement)
         this.UpdateFrameMaxMin();          //调整坐标最大 最小值
         this.Frame.SetSizeChage(true);
         this.UpdatePointByCursorIndex(2);   //取消十字光标
+        this.UpdateWarningLineValue({ Type:0} );  //更新预警线
         this.DetectWarningLine({ Type:0, KData:bindData });   //检测预警线
         this.Draw();
 
@@ -94430,6 +94788,7 @@ function KLineChartContainer(uielement,OffscreenElement, cacheElement)
         //刷新画图
         this.UpdataDataoffset();           //更新数据偏移
         this.UpdatePointByCursorIndex(1);  //更新十字光标位子
+        this.UpdateWarningLineValue({ Type:0} );  //更新预警线
         this.DetectWarningLine({ Type:0, KData:bindData });   //检测预警线
         this.UpdateFrameMaxMin();          //调整坐标最大 最小值
         this.Frame.SetSizeChage(true);
@@ -94559,6 +94918,7 @@ function KLineChartContainer(uielement,OffscreenElement, cacheElement)
         //刷新画图
         this.UpdataDataoffset();           //更新数据偏移
         this.UpdatePointByCursorIndex(1);  //更新十字光标位子
+        this.UpdateWarningLineValue({ Type:0} );  //更新预警线
         this.DetectWarningLine({ Type:0, KData:bindData });   //检测预警线
         this.UpdateFrameMaxMin();          //调整坐标最大 最小值
         this.Frame.SetSizeChage(true);
@@ -98188,24 +98548,12 @@ function KLineChartContainer(uielement,OffscreenElement, cacheElement)
         }
 
 
-        var waringLineMenu= { Name:"设置预警线",SubMenu:[] };
-        if (frameID==0)
-        {
-            //获取价格
-            var y=option.Point.Y;
-            var yValue=this.Frame.GetYData(y);
-            var index={ Type:0, Name:"K线", ID:"KLine", ValueName:"最新价", ValueID:"Close" };
-            var param={ AryIndex:[index], Compare:{ Value:yValue, Type:0 }, Stock:{ Symbol:this.Symbol, Name:this.Name }, FrameID:frameID, Type:0 };
-            var menuItem={ Name:"创建K线预警线", Data:{ ID:JSCHART_MENU_ID.CMD_CREATE_WARNING_LINE_ID, Args:[param] } };
-            waringLineMenu.SubMenu.push(menuItem);
-        }
+        var waringLineMenu= this.CreateWarningLineMenu(frameID, option);
 
-        if (IFrameSplitOperator.IsNonEmptyArray(waringLineMenu.SubMenu))
-            aryMenu.push(waringLineMenu);
+        if (waringLineMenu) aryMenu.push(waringLineMenu);
 
         return aryMenu;
     }
-
 
 
     this.PopupSelectRectMenuV2=function(data, e)
@@ -138489,6 +138837,9 @@ function ScriptIndex(name,script,args,option)
         
         this.SetChartIndexName(line);
         hqChart.ChartPaint.push(line);
+
+        if (hqChart.DetectWarningLine) hqChart.DetectWarningLine({ Type:1, Chart:line, WindowIndex:windowIndex });
+
     }
 
     this.CreateArea=function(hqChart, windowIndex, varItem, id)
@@ -138927,6 +139278,8 @@ function ScriptIndex(name,script,args,option)
 
         this.SetChartIndexName(chart);
         hqChart.ChartPaint.push(chart);
+
+        if (hqChart.DetectWarningLine) hqChart.DetectWarningLine({ Type:1, Chart:chart, WindowIndex:windowIndex });
     }
 
     this.CreateLineStick=function(hqChart,windowIndex,varItem,id)
@@ -139030,6 +139383,8 @@ function ScriptIndex(name,script,args,option)
         
         this.SetChartIndexName(chart);
         hqChart.ChartPaint.push(chart);
+
+        if (hqChart.DetectWarningLine) hqChart.DetectWarningLine({ Type:1, Chart:chart, WindowIndex:windowIndex });
     }
 
     this.CreateBand=function(hqChart,windowIndex,varItem,id)
@@ -179496,7 +179851,7 @@ function ChartScrollText()
 
 
 
-var HQCHART_VERSION="1.1.15947";
+var HQCHART_VERSION="1.1.15955";
 
 function PrintHQChartVersion()
 {
