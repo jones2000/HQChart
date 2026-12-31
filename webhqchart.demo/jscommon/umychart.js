@@ -13763,7 +13763,7 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
         var event=this.GetEventCallback(JSCHART_EVENT_ID.ON_WARNING_LINE_TRIGGER);
         if (event && event.Callback && IFrameSplitOperator.IsNonEmptyArray(aryLine))   //发送预警信息
         {
-            var sendData={ Type:data.Type, KData:data.KData, AryLine:aryLine, Option:option };
+            var sendData={ Type:data.Type, Data:data, AryLine:aryLine, Option:option };
             event.Callback(event, sendData, this);
         }
     }
@@ -77936,6 +77936,31 @@ function ChartDrawWarningLine()
         if (!MAP_NAME.has(compare.Type)) return "";
 
         return name+" "+MAP_NAME.get(compare.Type).Explain+" ";
+    }
+
+    this.FormatTitle=function()
+    {
+        if (!this.ConditionConfig) return "";
+
+        var compare=this.ConditionConfig.Compare;
+        var index=this.ConditionConfig.Index;
+        if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN)
+        {
+            var value=compare.DeltaValue;
+            var text=`${this.GetCompareExplain()}${IFrameSplitOperator.IsNumber(value)?value.toFixed(2):"--.--"}`;
+        }
+        else if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT)
+        {
+            var value=compare.DeltaValue;
+            var text=`${this.GetCompareExplain()}${IFrameSplitOperator.IsNumber(value)?(value*100).toFixed(2):"--.--"}%`;
+        }
+        else
+        {
+             var value=compare.Value;
+            var text=`${this.GetCompareExplain()}${value.toFixed(2)}`;
+        }
+
+        return text;
     }
 
     this.DrawLabel=function(aryPoint, rtClient)

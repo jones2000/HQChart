@@ -129,5 +129,7 @@ export default {
 
     JSPopMenu:JSPopMenu,    //弹出菜单
     JSDialogDrawTool:JSDialogDrawTool,  //画图工具对话框
+
+    JSLocalDataLoad:JSLocalDataLoad,    //页面嵌入数据加载
     
 }

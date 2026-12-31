@@ -3039,21 +3039,32 @@ IJSDialogAdvancedSetting.MapClass.set(JSDialogLineSetting.CLASS_NAME, { Create:f
 
 class JSMessageTooltip
 {
+    //显示位置
+    static SHOW_POSITION_ID=
+    {
+        TOP_LEFT: 1,
+        TOP_CENTER: 2,
+        TOP_RIGHT: 3,
+        BOTTOM_LEFT: 4,
+        BOTTOM_CENTER: 5,
+        BOTTOM_RIGHT: 6
+    }
+
     constructor()
     {
         this.ClassName="JSMessageTooltip";
         this.HQChart = null;
         this.DivDialog = null;
-        this.TextDOM=null;  //文字显示
-        this.CloseButton = null; // 关闭按钮
-        this.Timer = null; // 自动消失定时器
+        this.TextDOM=null;
+        this.CloseButton = null;
         this.IsTransitionBind = false;
+
+        this.AryText = [];    // 消息队列：{ Text, Delay, timerId }
     }
 
     Create()
     {
         if(this.DivDialog) return;
-
         this.CreateDialog();
         this.BindControl();
     }
@@ -3062,8 +3073,10 @@ class JSMessageTooltip
     {
         var html = `
         <div class="UMyChart_MessageTooltip_Div">
-            <span class="js-toast-text"></span>
-            <span class="UMyChart_MessageTooltip_Close js-toast-close">×</span>
+            <div class="UMyChart_MessageTooltip_Line_Wrap">
+                <span class="js-toast-text"></span>
+                <span class="UMyChart_MessageTooltip_Close js-toast-close">×</span>
+            </div>
         </div>`;
         return html;
     }
@@ -3071,7 +3084,6 @@ class JSMessageTooltip
     CreateDialog()
     {
         if(this.DivDialog) return;
-
         let html = this.GetTemplateHtml();
         let div = document.createElement("div");
         div.innerHTML = html;
@@ -3084,19 +3096,20 @@ class JSMessageTooltip
         this.HQChart = chart;
     }
 
-
     Destroy()
     {
-        this.ClearTimer();
+        // 清掉所有消息的定时器
+        this.AryText.forEach(item => clearTimeout(item.timerId));
+        this.AryText = [];
 
-        if (this.DivDialog) 
+        if (this.DivDialog)
         {
-            if (document && document.body && document.body.removeChild) document.body.removeChild(this.DivDialog);
+            if (document && document.body && document.body.removeChild)
+                document.body.removeChild(this.DivDialog);
             this.DivDialog=null;
         }
     }
 
-     //隐藏窗口
     Hidden()
     {
         if(this.DivDialog)
@@ -3107,28 +3120,138 @@ class JSMessageTooltip
 
     Close()
     {
-        this.Hidden();
-        this.ClearTimer();
+        // 手动关闭：清空全部消息队列
+        this.AryText.forEach(item => clearTimeout(item.timerId));
+        this.AryText = [];
+        this.RenderQueue();
     }
 
+    CalcPosition(option)
+    {
+        const posId = option.Position ?? JSMessageTooltip.SHOW_POSITION_ID.TOP_CENTER;
+        const margin = 16;
+        const w = this.DivDialog.offsetWidth;
+        const h = this.DivDialog.offsetHeight;
+        const viewW = window.innerWidth;
+        const viewH = window.innerHeight;
+
+        let left, top;
+        switch(posId)
+        {
+            case JSMessageTooltip.SHOW_POSITION_ID.TOP_LEFT:
+                left = margin; top = margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.TOP_CENTER:
+                left = (viewW - w) / 2; top = margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.TOP_RIGHT:
+                left = viewW - w - margin; top = margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.BOTTOM_LEFT:
+                left = margin; top = viewH - h - margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.BOTTOM_CENTER:
+                left = (viewW - w) / 2; top = viewH - h - margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.BOTTOM_RIGHT:
+                left = viewW - w - margin; top = viewH - h - margin; break;
+            default:
+                left = (viewW - w) / 2; top = margin; break;
+        }
+        return { left, top };
+    }
+
+    // 根据当前队列渲染内容 + 控制显隐
+    RenderQueue()
+    {
+        if (!this.DivDialog) return;
+
+        if (this.AryText.length === 0)
+        {
+            this.DivDialog.style.opacity = "0";
+            return;
+        }
+
+        // 拼接所有有效行
+        const html = this.AryText
+            .map(item => {
+                let txt = String(item.Text ?? "");
+                return txt.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+            })
+            .join("<br/>");
+
+        this.TextDOM.innerHTML = html;
+        this.DivDialog.style.visibility = "visible";
+        this.DivDialog.style.opacity = "1";
+    }
+
+    AddMessage(msgItem)
+    {
+        const me = this;
+        const findText = String(msgItem.Text ?? "");
+
+        // 查找相同文字
+        const existItem = this.AryText.find(x => String(x.Text ?? "") === findText);
+        if (existItem)
+        {
+            // 存在：清除旧定时器，重新计时
+            clearTimeout(existItem.timerId);
+            const newTimerId = setTimeout(() =>
+            {
+                const idx = me.AryText.indexOf(existItem);
+                if (idx >= 0)
+                {
+                    me.AryText.splice(idx, 1);
+                    me.RenderQueue();
+                }
+            }, msgItem.Delay);
+            existItem.timerId = newTimerId;
+            existItem.Delay = msgItem.Delay;
+            return;
+        }
+
+        // 不存在，新增
+        const timerId = setTimeout(() =>
+        {
+            const idx = me.AryText.indexOf(msgItem);
+            if (idx >= 0)
+            {
+                me.AryText.splice(idx, 1);
+                me.RenderQueue();
+            }
+        }, msgItem.Delay);
+
+        msgItem.timerId = timerId;
+        this.AryText.push(msgItem);
+        this.RenderQueue();
+    }
+
+    // option={ AryText:[ { Text:"行1", Delay:2000 }, { Text:"行2", Delay:5000 } ], Position, BGColor }
     Show(x, y, option)
     {
         if(!this.DivDialog) this.Create();
-        this.ClearTimer();
-        this.TextDOM.innerText = option.Text;
-        this.DivDialog.style.visibility = "visible";
-        this.DivDialog.style.opacity = "1";
 
-        if (option.BGColor) this.DivDialog.style.backgroundColor = option.BGColor;
-        else this.DivDialog.style.backgroundColor = "";  // 不传 BGColor 时清空，恢复css默认样式
+        if (option.BGColor)
+            this.DivDialog.style.backgroundColor = option.BGColor;
+        else
+            this.DivDialog.style.backgroundColor = "";
 
-        var delay=5000;
-        if (IFrameSplitOperator.IsPlusNumber(option.Delay)) delay=option.Delay;
-        this.Timer = setTimeout(()=>
+        if (Array.isArray(option.AryText))
         {
-            this.DivDialog.style.opacity = "0";
-            this.Timer = null;
-        }, delay);
+            option.AryText.forEach(item =>
+            {
+                let d = 5000;
+                if (IFrameSplitOperator.IsPlusNumber(item.Delay))
+                    d = item.Delay;
+                this.AddMessage({ Text: item.Text ?? "", Delay: d });
+            });
+        }
+
+        // 定位
+        let useX = x, useY = y;
+        if (!IFrameSplitOperator.IsNumber(useX) || !IFrameSplitOperator.IsNumber(useY))
+        {
+            const p = this.CalcPosition(option);
+            useX = p.left;
+            useY = p.top;
+        }
+        this.DivDialog.style.left = useX + "px";
+        this.DivDialog.style.top = useY + "px";
     }
 
     BindControl()
@@ -3151,21 +3274,13 @@ class JSMessageTooltip
             this.IsTransitionBind = true;
         }
 
-        this.CloseButton.onclick = ()=>{ 
-            this.Close(); 
+        this.CloseButton.onclick = ()=>{
+            this.Close();
         };
     }
-
-    ClearTimer()
-    {
-        if (this.Timer)
-        {
-            clearTimeout(this.Timer);
-            this.Timer = null;
-        }
-    }
-
 }
+
+
 
 
 

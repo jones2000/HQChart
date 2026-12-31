@@ -2578,45 +2578,34 @@ input[type="color"] {
     position: fixed;
     left: 200px;
     top: 300px;
-    padding: 8px 36px 8px 14px;   /* 右侧留出按钮位置 */
+    padding: 4px 14px 8px 14px;
     background: rgba(33, 150, 243, 0.95);
     color: #fff;
     border-radius: 4px;
-    white-space: nowrap;
     z-index: 9999;
     pointer-events: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
+    display: flex;
+    flex-direction: column;
     transition: opacity 0.25s ease;
     visibility: hidden;
     opacity: 0;
 }
-
+.UMyChart_MessageTooltip_Line_Wrap
+{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+}
 .UMyChart_MessageTooltip_Close
 {
-    position: absolute;
-    right: 8px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 20px;
-    height: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     cursor: pointer;
-    font-weight: bold;
-    font-size: 18px;
-    line-height: 1;
     padding: 0;
-    user-select: none;
-    color: #fff;
-    opacity: 0.85;
+    font-size: 18px;
+    flex-shrink: 0;
 }
-
-.UMyChart_MessageTooltip_Close:hover 
+.UMyChart_MessageTooltip_Close:hover
 {
-    opacity: 1;
     color: #ffecec;
 }
 

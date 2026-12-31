@@ -17920,7 +17920,7 @@ function JSChartContainer(uielement, OffscreenElement, cacheElement)
         var event=this.GetEventCallback(JSCHART_EVENT_ID.ON_WARNING_LINE_TRIGGER);
         if (event && event.Callback && IFrameSplitOperator.IsNonEmptyArray(aryLine))   //发送预警信息
         {
-            var sendData={ Type:data.Type, KData:data.KData, AryLine:aryLine, Option:option };
+            var sendData={ Type:data.Type, Data:data, AryLine:aryLine, Option:option };
             event.Callback(event, sendData, this);
         }
     }
@@ -82093,6 +82093,31 @@ function ChartDrawWarningLine()
         if (!MAP_NAME.has(compare.Type)) return "";
 
         return name+" "+MAP_NAME.get(compare.Type).Explain+" ";
+    }
+
+    this.FormatTitle=function()
+    {
+        if (!this.ConditionConfig) return "";
+
+        var compare=this.ConditionConfig.Compare;
+        var index=this.ConditionConfig.Index;
+        if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN)
+        {
+            var value=compare.DeltaValue;
+            var text=`${this.GetCompareExplain()}${IFrameSplitOperator.IsNumber(value)?value.toFixed(2):"--.--"}`;
+        }
+        else if (compare.Type==JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT || compare.Type==JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT)
+        {
+            var value=compare.DeltaValue;
+            var text=`${this.GetCompareExplain()}${IFrameSplitOperator.IsNumber(value)?(value*100).toFixed(2):"--.--"}%`;
+        }
+        else
+        {
+             var value=compare.Value;
+            var text=`${this.GetCompareExplain()}${value.toFixed(2)}`;
+        }
+
+        return text;
     }
 
     this.DrawLabel=function(aryPoint, rtClient)
@@ -179844,6 +179869,7943 @@ function ChartScrollText()
 
 
 
+/*
+   Copyright (c) 2018 jones
+ 
+    http://www.apache.org/licenses/LICENSE-2.0
+
+   开源项目 https://github.com/jones2000/HQChart
+ 
+   jones_2000@163.com
+
+   封装订单表格控件 (H5版本)
+   使用新的class语法
+*/
+
+
+class JSOrderChart
+{
+    DivElement=null;
+    JSChartContainer=null;              //表格控件
+    ResizeListener=null;                //大小变动监听
+    CanvasElement=null;
+
+    constructor(divElement)
+    {
+        this.DivElement=divElement;
+
+        //h5 canvas
+        this.CanvasElement=document.createElement("canvas");
+        this.CanvasElement.className='jsorderlist-drawing';
+        this.CanvasElement.id=Guid();
+        this.CanvasElement.setAttribute("tabindex",0);
+        if (this.CanvasElement.style) this.CanvasElement.style.outline='none';
+        if(divElement.hasChildNodes())
+        {
+            JSConsole.Chart.Log("[JSOrderChart::JSOrderChart] divElement hasChildNodes", divElement.childNodes);
+        }
+        divElement.appendChild(this.CanvasElement);
+    }
+
+
+    OnSize()
+    {
+        //画布大小通过div获取
+        var height=this.DivElement.offsetHeight;
+        var width=this.DivElement.offsetWidth;
+        if (this.DivElement.style.height && this.DivElement.style.width)
+        {
+            if (this.DivElement.style.height.includes("px"))
+                height=parseInt(this.DivElement.style.height.replace("px",""));
+            if (this.DivElement.style.width.includes("px"))
+                width=parseInt(this.DivElement.style.width.replace("px",""));
+        }
+        
+        this.CanvasElement.height=height;
+        this.CanvasElement.width=width;
+        this.CanvasElement.style.width=this.CanvasElement.width+'px';
+        this.CanvasElement.style.height=this.CanvasElement.height+'px';
+
+        var pixelTatio = GetDevicePixelRatio(); //获取设备的分辨率
+        this.CanvasElement.height*=pixelTatio;
+        this.CanvasElement.width*=pixelTatio;
+
+        JSConsole.Chart.Log(`[JSOrderChart::OnSize] devicePixelRatio=${window.devicePixelRatio}, height=${this.CanvasElement.height}, width=${this.CanvasElement.width}`);
+
+        if (this.JSChartContainer && this.JSChartContainer.OnSize)
+        {
+            this.JSChartContainer.OnSize();
+        } 
+    }
+
+    SetOption(option)
+    {
+        var chart=this.CreateJSOrderChartContainer(option);
+
+        if (!chart) return false;
+
+        if (option.OnCreatedCallback) option.OnCreatedCallback(chart);
+
+        this.JSChartContainer=chart;
+        this.DivElement.JSChart=this;   //div中保存一份
+
+        //注册事件
+        if (IFrameSplitOperator.IsNonEmptyArray(option.EventCallback))
+        {
+            for(var i=0;i<option.EventCallback.length;++i)
+            {
+                var item=option.EventCallback[i];
+                chart.AddEventCallback(item);
+            }
+        }
+
+        if (option.EnableResize==true) this.CreateResizeListener();
+
+        //if (option.FloatTooltip && option.FloatTooltip.Enable) chart.InitalFloatTooltip(option.FloatTooltip);   //提示信息
+
+        if (!option.Symbol) 
+        {
+            chart.Draw();
+        }
+        else
+        {
+            chart.ChangeSymbol(option.Symbol);
+        }
+    }
+
+    CreateResizeListener()
+    {
+        this.ResizeListener = new ResizeObserver((entries)=>{ this.OnDivResize(entries); });
+        this.ResizeListener.observe(this.DivElement);
+    }
+
+    OnDivResize=function(entries)
+    {
+        JSConsole.Chart.Log("[JSOrderChart::OnDivResize] entries=", entries);
+        this.OnSize();
+    }
+
+
+    CreateJSOrderChartContainer(option)
+    {
+        var chart=new JSOrderChartContainer(this.CanvasElement);
+        chart.Create(option);
+
+        if (option.NetworkFilter) chart.NetworkFilter=option.NetworkFilter;
+        if (option.Column)  chart.SetColumn(option.Column);
+
+        this.SetChartBorder(chart, option);
+
+        //是否自动更新
+        if (option.IsAutoUpdate!=null) chart.IsAutoUpdate=option.IsAutoUpdate;
+        if (option.AutoUpdateFrequency>0) chart.AutoUpdateFrequency=option.AutoUpdateFrequency;
+
+        var orderChart=chart.GetOrderChart();
+
+        //注册事件
+        if (option.EventCallback)
+        {
+            for(var i=0;i<option.EventCallback.length;++i)
+            {
+                var item=option.EventCallback[i];
+                chart.AddEventCallback(item);
+            }
+        }
+
+        return chart;
+    }
+
+    SetChartBorder(chart, option)
+    {
+        if (!option.Border) return;
+
+        var item=option.Border;
+        if (IFrameSplitOperator.IsNumber(option.Border.Left)) chart.Frame.ChartBorder.Left=option.Border.Left;
+        if (IFrameSplitOperator.IsNumber(option.Border.Right)) chart.Frame.ChartBorder.Right=option.Border.Right;
+        if (IFrameSplitOperator.IsNumber(option.Border.Top)) chart.Frame.ChartBorder.Top=option.Border.Top;
+        if (IFrameSplitOperator.IsNumber(option.Border.Bottom)) chart.Frame.ChartBorder.Bottom=option.Border.Bottom;
+
+        var pixelTatio = GetDevicePixelRatio(); //获取设备的分辨率
+        chart.Frame.ChartBorder.Left*=pixelTatio;
+        chart.Frame.ChartBorder.Right*=pixelTatio;
+        chart.Frame.ChartBorder.Top*=pixelTatio;
+        chart.Frame.ChartBorder.Bottom*=pixelTatio;
+    }
+
+    /////////////////////////////////////////////////////////////////////////////
+    //对外接口
+    
+    //切换股票代码接口
+    ChangeSymbol(symbol, option)
+    {
+        if (this.JSChartContainer) this.JSChartContainer.ChangeSymbol(symbol,option);
+    }
+
+    //事件回调
+    AddEventCallback=function(obj)
+    {
+        if(this.JSChartContainer && typeof(this.JSChartContainer.AddEventCallback)=='function')
+        {
+            JSConsole.Chart.Log('[JSOrderChart:AddEventCallback] obj=', obj);
+            this.JSChartContainer.AddEventCallback(obj);
+        }
+    }
+
+    //重新加载配置
+    ReloadResource(option)
+    {
+        if(this.JSChartContainer && typeof(this.JSChartContainer.ReloadResource)=='function')
+        {
+            JSConsole.Chart.Log('[JSOrderChart:ReloadResource] ');
+            this.JSChartContainer.ReloadResource(option);
+        }
+    }
+
+    ChartDestroy=function()
+    {
+        if (this.JSChartContainer && typeof (this.JSChartContainer.ChartDestroy) == 'function') 
+        {
+            this.JSChartContainer.ChartDestroy();
+        }
+    }
+    
+   
+    //初始化 静态方法
+    static Init(divElement)
+    {
+        var jsChartControl=new JSOrderChart(divElement);
+        jsChartControl.OnSize();
+
+        return jsChartControl;
+    }
+}
+
+
+class JSOrderChartContainer
+{
+    ClassName='JSOrderChartContainer';
+    Frame;                                     //框架画法
+    ChartPaint=[];                             //图形画法
+    ChartSplashPaint=null;                     //等待提示
+    LoadDataSplashTitle="数据加载中";           //下载数据提示信息
+    Canvas=null;         //画布
+
+    Symbol=null;
+    Name=null;
+    TradeDate=null;
+    NetworkFilter=null;                                                     //数据回调接口
+    Data={ DataOffset:0, Data:[], BasePrice:null, FooterData:{ }  };                                        //显示数据
+    SourceData={ Data:[], MapData:new Map(), BasePrice:null, FooterData:{ } };                //原始数据 { Price:, Color:, BGColor:, Data:{ } }
+
+    //事件回调
+    MapEvent=new Map();   //通知外部调用 key:JSCHART_EVENT_ID value:{Callback:回调,}
+
+    AutoUpdateTimer=null;
+    AutoUpdateFrequency=15000; //更新频率
+
+    GotoBasePageConfig={ Enable:true, Timer:null, Frequency:5000, StartTime:null, Locked:false };     //自动回到基准页面
+    RefreshTimer=null;
+    RefreshFrequency=100;
+
+    FloatTooltip=null;          //提示浮框
+    
+    UIElement=null;
+    LastPoint={ X:null, Y:null };     //鼠标位置
+
+    //MouseOnStatus:{ RowIndex:行, ColumnIndex:列} 
+    LastMouseStatus={ MoveStatus:null, TooltipStatus:null, MouseOnStatus:null };
+
+    IsDestroy=false;        //是否已经销毁了
+
+    constructor(uielement)
+    {
+        this.Canvas=uielement.getContext("2d");         //画布
+        this.UIElement=uielement;
+    }
+
+    ChartDestroy()    //销毁
+    {
+        this.IsDestroy=true;
+        this.StopAutoUpdate();
+        this.StopGotoBasePageTimer();
+
+        this.DestroyFloatTooltip();
+    }
+
+    HideFloatTooltip()
+    {
+        if (!this.FloatTooltip) return;
+
+        this.FloatTooltip.Hide();
+    }
+
+    DestroyFloatTooltip()
+    {
+        if (!this.FloatTooltip) return;
+
+        this.FloatTooltip.Destroy();
+        this.FloatTooltip=null;
+    }
+
+    InitalFloatTooltip(option)
+    {
+        if (this.FloatTooltip) return;
+
+        this.FloatTooltip=new JSFloatTooltip();
+        this.FloatTooltip.Inital(this, option);
+        this.FloatTooltip.Create();
+    }
+
+    DrawFloatTooltip(point,toolTip)
+    {
+        if (!this.FloatTooltip) return;
+
+        this.UpdateFloatTooltip(point, toolTip)
+    }
+
+    UpdateFloatTooltip(point, toolTip)
+    {
+        if (!this.FloatTooltip) return;
+
+        var sendData=
+        {
+            Tooltip:toolTip,
+            Point:point,
+            DataType:6,
+        };
+
+        this.FloatTooltip.Update(sendData);
+    }
+
+    HideAllTooltip()
+    {
+        this.HideFloatTooltip();
+    }
+
+    CloneArray=function(aryData)
+    {
+        var data=[];
+        if (!IFrameSplitOperator.IsNonEmptyArray(aryData)) return data;
+
+        for(var i=0;i<aryData.length;++i)
+        {
+            data.push(aryData[i]);
+        }
+
+        return data;
+    }
+
+    //创建
+    //windowCount 窗口个数
+    Create(option)
+    {
+        this.UIElement.JSChartContainer=this;
+
+        //创建等待提示
+        this.ChartSplashPaint = new ChartSplashPaint();
+        this.ChartSplashPaint.Canvas = this.Canvas;
+        this.ChartSplashPaint.SetTitle(this.LoadDataSplashTitle);
+
+        //创建框架
+        this.Frame=new JSOrderFrame();
+        this.Frame.ChartBorder=new ChartBorder();
+        this.Frame.ChartBorder.UIElement=this.UIElement;
+        this.Frame.ChartBorder.Top=30;
+        this.Frame.ChartBorder.Left=5;
+        this.Frame.ChartBorder.Bottom=20;
+        this.Frame.Canvas=this.Canvas;
+
+        this.ChartSplashPaint.Frame = this.Frame;
+
+        //创建表格
+        var chart=new ChartOrderList();
+        chart.Frame=this.Frame;
+        chart.ChartBorder=this.Frame.ChartBorder;
+        chart.Canvas=this.Canvas;
+        chart.UIElement=this.UIElement;
+        chart.GetEventCallback=(id)=> { return this.GetEventCallback(id); }
+        chart.GetGotoBasePageProgressCallback=()=>{ return this.GetGotoBasePageProgress(); }
+        chart.GotoBasePageConfig=this.GotoBasePageConfig;
+        chart.SetOption(option);
+        this.ChartPaint[0]=chart;
+
+        if (option)
+        {
+            if (IFrameSplitOperator.IsNumber(option.BorderLine)) this.Frame.BorderLine=option.BorderLine;   //边框
+            if (option.GotoBasePage)
+            {
+                var item=option.GotoBasePage;
+                if (IFrameSplitOperator.IsNumber(item.Frequency)) this.GotoBasePageConfig.Frequency=item.Frequency;
+                if (IFrameSplitOperator.IsBool(item.Enable)) this.GotoBasePageConfig.Enable=item.Enable;
+            }
+        }
+
+        var bRegisterKeydown=true;
+        var bRegisterWheel=true;
+
+        if (option)
+        {
+            if (option.KeyDown===false) 
+            {
+                bRegisterKeydown=false;
+                JSConsole.Chart.Log('[JSOrderChartContainer::Create] not register keydown event.');
+            }
+
+            if (option.Wheel===false) 
+            {
+                bRegisterWheel=false;
+                JSConsole.Chart.Log('[JSOrderChartContainer::Create] not register wheel event.');
+            }
+
+            if (IFrameSplitOperator.IsBool(option.EnableSelected)) chart.SelectedData.Enable=option.EnableSelected;
+        }
+
+        if (bRegisterKeydown) this.UIElement.addEventListener("keydown", (e)=>{ this.OnKeyDown(e); }, true);            //键盘消息
+        if (bRegisterWheel) this.UIElement.addEventListener("wheel", (e)=>{ this.OnWheel(e); }, true);                  //上下滚动消息
+
+        this.UIElement.onmousedown=(e)=> { this.UIOnMouseDown(e); }
+        this.UIElement.ondblclick=(e)=>{ this.UIOnDblClick(e); }
+        this.UIElement.oncontextmenu=(e)=> { this.UIOnContextMenu(e); }
+        this.UIElement.onmousemove=(e)=>{ this.UIOnMouseMove(e);}
+        this.UIElement.onmouseout=(e)=>{ this.UIOnMounseOut(e); }
+        this.UIElement.onmouseleave=(e)=>{ this.UIOnMouseleave(e); }
+
+        this.StartRefreshTimer();
+    }
+
+    SetColumn(columnData)
+    {
+        var chart=this.GetOrderChart();
+        if (chart) chart.SetColumn(columnData);
+    }
+
+    Draw()
+    {
+        if (this.UIElement.width<=0 || this.UIElement.height<=0) return; 
+
+        this.Canvas.clearRect(0,0,this.UIElement.width,this.UIElement.height);
+        var pixelTatio = GetDevicePixelRatio(); //获取设备的分辨率
+        this.Canvas.lineWidth=pixelTatio;       //手机端需要根据分辨率比调整线段宽度
+
+        if (this.ChartSplashPaint && this.ChartSplashPaint.IsEnableSplash)
+        {
+            this.Frame.Draw( { IsEnableSplash:this.ChartSplashPaint.IsEnableSplash} );
+            this.ChartSplashPaint.Draw();
+            return;
+        }
+
+        this.Frame.Draw();
+        this.Frame.DrawLogo();
+       
+        //框架内图形
+        for(var i=0;i<this.ChartPaint.length;++i)
+        {
+            var item=this.ChartPaint[i];
+            if (item.IsDrawFirst)
+                item.Draw();
+        }
+
+        for(var i=0; i<this.ChartPaint.length; ++i)
+        {
+            var item=this.ChartPaint[i];
+            if (!item.IsDrawFirst)
+                item.Draw();
+        }
+    }
+
+    ClearData()
+    {
+        this.Data={ DataOffset:0, Data:[], BasePrice:null, FooterData:{ } };                    //显示数据
+        this.SourceData={ Data:[], MapData:new Map(), BasePrice:null, FooterData:{ } };         //原始数据
+    }
+
+    ChangeSymbol(symbol, option)
+    {
+        this.Symbol=symbol;
+        this.ClearData();
+
+        var chart=this.GetOrderChart()
+        if (chart) 
+        {
+            chart.Data=null;
+            chart.SelectedData.Data=null;
+            chart.MoveOnData.Data=null;
+        }
+
+        if (option)
+        {
+            if (IFrameSplitOperator.IsNumber(option.TradeDate)) this.TradeDate=option.TradeDate;
+        } 
+
+        if (!this.Symbol)
+        {
+            this.Draw();
+            return;
+        }
+
+        this.RequestOrderData();
+    }
+
+    CancelAutoUpdate()    //关闭停止更新
+    {
+        if (typeof (this.AutoUpdateTimer) == 'number') 
+        {
+            clearTimeout(this.AutoUpdateTimer);
+            this.AutoUpdateTimer = null;
+        }
+    }
+
+    AutoUpdateEvent(bStart, explain)          //自定更新事件, 是给websocket使用
+    {
+        var eventID=bStart ? JSCHART_EVENT_ID.RECV_START_AUTOUPDATE:JSCHART_EVENT_ID.RECV_STOP_AUTOUPDATE;
+        if (!this.MapEvent.has(eventID)) return;
+
+        var self=this;
+        var event=this.MapEvent.get(eventID);
+        var data={ Stock:{ Symbol:this.Symbol, Name:this.Name, DayCount:this.DayCount }, Explain: explain };
+        if (bStart) 
+        {
+            data.Callback=function(data) //数据到达更新回调
+            { 
+                self.RecvDealUpdateData(data); 
+            }
+        }
+        event.Callback(event,data,this);
+    }
+
+    //全量数据下载
+    RequestOrderData()
+    {
+        this.ChartSplashPaint.SetTitle(this.LoadDataSplashTitle);
+        this.ChartSplashPaint.EnableSplash(true);
+        this.Draw();
+
+        var self=this;
+        if (this.NetworkFilter)
+        {
+            var obj=
+            {
+                Name:'JSOrderChartContainer::RequestOrderData', //类名::
+                Explain:'价格列表',
+                Request:{ Data: { symbol:self.Symbol, tradeDate:self.TradeDate }  }, 
+                Self:this,
+                PreventDefault:false
+            };
+            this.NetworkFilter(obj, function(data) 
+            { 
+                self.ChartSplashPaint.EnableSplash(false);
+                self.RecvOrderData(data);
+                self.AutoUpdateEvent(true,'JSOrderChartContainer::RecvOrderData');
+                self.AutoUpdate();
+            });
+
+            if (obj.PreventDefault==true) return;   //已被上层替换,不调用默认的网络请求
+        }
+    }
+
+    SortSourceData()
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.SourceData.Data)) return;
+
+        this.SourceData.Data.sort((left,right)=>{ return right.Price-left.Price; });
+    }
+
+    RecvOrderData(data)
+    {
+        var chart=this.GetOrderChart();
+        if (!chart) return;
+
+        var aryOrder=JSOrderChartContainer.JsonDataToOrderData(data);
+        var footerData=JSOrderChartContainer.JsonDataToFooterData(data);
+
+        if (data && IFrameSplitOperator.IsNumber(data.basePrice)) this.SourceData.BasePrice=data.basePrice;
+
+        if (IFrameSplitOperator.IsNonEmptyArray(aryOrder))
+        {
+            for(var i=0;i<aryOrder.length; ++i)
+            {
+                var item=aryOrder[i];
+                if (!IFrameSplitOperator.IsNumber(item.Price)) continue;
+                if (this.SourceData.MapData.has(item.Price)) continue;  //去重
+                
+                //插入
+                this.SourceData.MapData.set(item.Price, item);
+                this.SourceData.Data.push(item);
+            }
+        }
+        
+        this.SortSourceData();
+
+        this.Data={ DataOffset:0, Data:this.SourceData.Data.slice(), BasePrice:this.SourceData.BasePrice, FooterData:footerData };
+        
+        this.Symbol=data.symbol;
+        this.Name=data.name;
+
+        var chart=this.GetOrderChart();
+        chart.Data=this.Data;
+        chart.Symbol=this.Symbol;
+
+        this.GotoBasePage();
+
+        this.Draw();
+    }
+
+    RecvOrderUpdateData(data)
+    {
+        var chart=this.GetOrderChart();
+        if (!chart) return;
+
+        var aryOrder=JSOrderChartContainer.JsonDataToOrderData(data);
+        var footerData=JSOrderChartContainer.JsonDataToFooterData(data);
+        if (data && IFrameSplitOperator.IsNumber(data.basePrice)) this.SourceData.BasePrice=data.basePrice;
+
+        var bUpdate=false;
+        if (data.ClearData)
+        {
+            this.ClearColumData(data.ClearData.AryColumn);
+            bUpdate=true;
+        }
+        
+        if (IFrameSplitOperator.IsNonEmptyArray(aryOrder))
+        {
+            for(var i=0;i<aryOrder.length; ++i)
+            {
+                var item=aryOrder[i];
+                if (!IFrameSplitOperator.IsNumber(item.Price)) continue;
+                if (this.SourceData.MapData.has(item.Price))    //更新
+                {
+                    var priceItem=this.SourceData.MapData.get(item.Price);
+                    if (!priceItem.Data) 
+                    {
+                        priceItem.Data=item.Data;
+                    }
+                    else 
+                    {
+                        var merged=Object.assign({}, priceItem.Data, item.Data);    //合并
+                        priceItem.Data=merged;
+                    }
+                    if (IFrameSplitOperator.IsNumber(item.ColorID)) priceItem.ColorID=item.ColorID;
+                    if (item.Color) priceItem.Color=item.Color;
+                    bUpdate=true;
+                }
+                else
+                {
+                    //插入
+                    this.SourceData.MapData.set(item.Price, item);
+                    this.SourceData.Data.push(item);
+                    bUpdate=true;
+                }
+            }
+        }
+        
+        this.SortSourceData();
+        
+        this.Data.Data=this.SourceData.Data.slice();
+        this.Data.BasePrice=this.SourceData.BasePrice;
+        this.Data.FooterData=footerData;
+
+        if (bUpdate) this.Draw();
+    }
+
+    //清除列数据
+    ClearColumData(aryColumn)
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.SourceData.Data)) return;
+        if (!IFrameSplitOperator.IsNonEmptyArray(aryColumn)) return;
+
+        var aryFiled=[];
+        for(var i=0;i<aryColumn.length;++i)
+        {
+            var item=aryColumn[i];
+            var fieldName=MAP_ORDER_COLUMN_FIELD.get(item.Type);
+            if (!fieldName) continue;
+
+            aryFiled.push(fieldName);
+        }
+
+        if (!IFrameSplitOperator.IsNonEmptyArray(aryFiled)) return;
+
+        for(var i=0;i<this.SourceData.Data.length;++i)
+        {
+            var item=this.SourceData.Data[i];
+            if (!item.Data) continue;
+
+            for(var j=0;j<aryFiled.length;++j)
+            {
+                var fieldName=aryFiled[j];
+                if (item.Data[fieldName]) 
+                    delete item.Data[fieldName];
+            }
+        }
+    }
+
+    GotoBasePage(option)
+    {
+        if (!IFrameSplitOperator.IsNumber(this.SourceData.BasePrice)) return false;
+        var chart=this.GetOrderChart();
+        if (!chart) return false;
+
+        var index=-1;
+        for(var i=0;i<this.Data.Data.length;++i)
+        {
+            var item=this.Data.Data[i];
+            if (item.Price===this.SourceData.BasePrice)
+            {
+                index=i;
+                break;
+            }
+        }
+
+        if (index<0) return false;
+        var pageSize=chart.GetPageSize(chart.SizeChange);
+
+        var offset=index-parseInt(pageSize/2);
+        if (offset<0) offset=0;
+        
+        this.Data.DataOffset=offset;
+
+        this.StopGotoBasePageTimer();
+
+        if (option && option.Draw===true) this.Draw();
+        
+        return true;
+    }
+
+    IsInBasePage()
+    {
+        var chart=this.GetOrderChart();
+        if (!chart) return false;
+
+        if (!this.Data) return false;
+        if (!IFrameSplitOperator.IsNumber(this.Data.BasePrice)) return false;
+
+        if (chart.MapDrawPrice.has(this.Data.BasePrice)) return true;
+
+        return false;
+    }
+
+    //增量数据下载
+    RequestOrderUpdateData()
+    {
+        var self=this;
+
+        if (this.NetworkFilter)
+        {
+            var obj=
+            {
+                Name:'JSOrderChartContainer::RequestOrderUpdateData', //类名::函数名
+                Explain:'增量价格列表',
+                Request:{ Data: { symbol: self.Symbol } }, 
+                Self:this,
+                PreventDefault:false
+            };
+
+            this.NetworkFilter(obj, function(data) 
+            { 
+                self.RecvOrderUpdateData(data);
+                self.AutoUpdate();
+            });
+
+            if (obj.PreventDefault==true) return;  
+        }
+    }
+
+    GetOrderChart()
+    {
+        return this.ChartPaint[0];
+    }
+
+
+    AutoUpdate(waitTime)  //waitTime 更新时间
+    {
+        this.CancelAutoUpdate();
+        if (!this.IsAutoUpdate) return;
+        if (!this.Symbol) return;
+
+        var self = this;
+        var marketStatus=MARKET_SUFFIX_NAME.GetMarketStatus(this.Symbol);
+        if (marketStatus==0 || marketStatus==3) //闭市,盘后
+        {
+            this.AutoUpdateTimer=setTimeout(function() 
+            { 
+                self.AutoUpdate(); 
+            },20000);
+            return;
+        } 
+
+        var frequency=this.AutoUpdateFrequency;
+        if (marketStatus==1) //盘前
+        {
+            this.AutoUpdateTimer=setTimeout(function() 
+            { 
+                self.AutoUpdate(); 
+            },frequency);
+        }
+        else if (marketStatus==2) //盘中
+        {
+            this.AutoUpdateTimer=setTimeout(function()
+            {
+                self.RequestOrderUpdateData();
+            },frequency);
+        }
+    }
+
+    StopAutoUpdate()
+    {
+        this.CancelAutoUpdate();
+        this.AutoUpdateEvent(false,'JSOrderChartContainer::StopAutoUpdate');
+        if (!this.IsAutoUpdate) return;
+        this.IsAutoUpdate=false;
+    }
+
+    //设置事件回调
+    //{event:事件id, callback:回调函数}
+    AddEventCallback(object)
+    {
+        if (!object || !object.event || !object.callback) return;
+
+        var data={Callback:object.callback, Source:object};
+        this.MapEvent.set(object.event,data);
+    }
+
+    RemoveEventCallback(eventid)
+    {
+        if (!this.MapEvent.has(eventid)) return;
+
+        this.MapEvent.delete(eventid);
+    }
+
+    GetEventCallback(id)  //获取事件回调
+    {
+        if (!this.MapEvent.has(id)) return null;
+        var item=this.MapEvent.get(id);
+        return item;
+    }
+
+    OnSize()
+    {
+        if (!this.Frame) return;
+
+        this.SetSizeChange(true);
+
+        if (this.GotoBasePageConfig.Enable && this.GotoBasePageConfig.Locked===false)
+        {
+            this.GotoBasePage();
+        }
+
+        this.Draw();
+    }
+
+    SetSizeChange(bChanged)
+    {
+        var chart=this.GetOrderChart();
+        if (chart) chart.SizeChange=bChanged;
+    }
+
+
+    OnWheel(e)    //滚轴
+    {
+        JSConsole.Chart.Log('[JSOrderChartContainer::OnWheel]',e);
+        if (this.ChartSplashPaint && this.ChartSplashPaint.IsEnableSplash == true) return;
+        if (!this.Data || !IFrameSplitOperator.IsNonEmptyArray(this.Data.Data)) return;
+
+        var x = e.clientX-this.UIElement.getBoundingClientRect().left;
+        var y = e.clientY-this.UIElement.getBoundingClientRect().top;
+
+        var isInClient=false;
+        this.Canvas.beginPath();
+        this.Canvas.rect(this.Frame.ChartBorder.GetLeft(),this.Frame.ChartBorder.GetTop(),this.Frame.ChartBorder.GetWidth(),this.Frame.ChartBorder.GetHeight());
+        isInClient=this.Canvas.isPointInPath(x,y);
+        if (!isInClient) return;
+
+        var chart=this.GetOrderChart();
+        if (!chart) return;
+        
+        if (this.GotoBasePageConfig.Locked)
+        {
+            if(e.preventDefault) e.preventDefault();
+            else e.returnValue = false;
+            return;
+        }
+
+        var wheelValue=e.wheelDelta;
+        if (!IFrameSplitOperator.IsObjectExist(e.wheelDelta))
+            wheelValue=e.deltaY* -0.01;
+
+        var option={ Move:{ Count:1 }};
+        if (e && e.ctrlKey) option={ Move:{ Page:1 }}
+
+        var pageType=0
+        if (wheelValue<0)   //下一条
+        {
+            this.HideAllTooltip();
+            if (this.GotoNextPage(option)) 
+            {
+                this.Draw();
+                this.DelayGotoBasePage();
+            }
+        }
+        else if (wheelValue>0)  //上一页
+        {
+            this.HideAllTooltip();
+            if (this.GotoPreviousPage(option)) 
+            {
+                this.Draw();
+                this.DelayGotoBasePage();
+            }
+        }
+
+        if(e.preventDefault) e.preventDefault();
+        else e.returnValue = false;
+    }
+
+    OnKeyDown(e)
+    {
+        if (this.ChartSplashPaint && this.ChartSplashPaint.IsEnableSplash == true) return;
+
+        var keyID = e.keyCode ? e.keyCode :e.which;
+        switch(keyID)
+        {
+            case 38:    //up
+                this.HideAllTooltip();
+                //if (this.GotoPreviousPage()) this.Draw();
+                break;
+            case 40:    //down
+                this.HideAllTooltip();
+                //if (this.GotoNextPage()) this.Draw();
+                break;
+        }
+
+        //不让滚动条滚动
+        if(e.preventDefault) e.preventDefault();
+        else e.returnValue = false;
+    }
+
+    UIOnMouseDown(e)
+    {
+        this.DragCenter=null;
+
+        var pixelTatio = GetDevicePixelRatio();
+        var x = (e.clientX-this.UIElement.getBoundingClientRect().left)*pixelTatio;
+        var y = (e.clientY-this.UIElement.getBoundingClientRect().top)*pixelTatio;
+
+        if (this.TryDragCenter(x,y,e))  //拖动
+        {
+            return;
+        }
+         
+        var chart=this.GetOrderChart();
+        if (!chart) return false;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.Data.Data)) return false;
+        var clickData=chart.OnMouseDown(x,y,e);
+        if (!clickData) return;
+
+        if (clickData.Type==10 && e.button==0)  //锁按钮
+        {
+            this.GotoBasePageConfig.Locked=!this.GotoBasePageConfig.Locked;
+
+            if (this.GotoBasePageConfig.Locked)
+            {
+                this.GotoBasePage({ Draw:true });
+            }
+            else
+            {
+                 this.Draw();
+                this.DelayGotoBasePage();
+            }
+        }
+        else if (([1,2].includes(clickData.Type)) && (e.button==0 || e.button==2))  //点单元格 按钮
+        {
+            if (clickData.Redraw==true) this.Draw();
+            if (clickData.Type==10) this.DelayGotoBasePage();
+        }
+    }
+
+    TryDragCenter(x,y,e)
+    {
+        if (this.GotoBasePageConfig.Locked) return false;
+        var chart=this.GetOrderChart();
+        if (!chart) return false;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.Data.Data)) return false;
+
+        var pageSize=chart.GetPageSize();
+        if (pageSize>this.Data.Data.length) return false;
+
+        if (!chart.PtInCenter(x,y)) return false;
+
+        this.DragCenter=
+        { 
+            Click:{ X:e.clientX, Y:e.clientY }, 
+            LastMove:{ X:e.clientX, Y:e.clientY} 
+        };
+
+        this.SetCursor({Cursor:"grabbing"});
+
+        document.onmousemove=(e)=>{ this.DocOnMouseMove(e); }
+        document.onmouseup=(e)=> { this.DocOnMouseUp(e); }
+
+        return true;
+    }
+
+    DocOnMouseMove(e)
+    {
+        if (this.ChartSplashPaint && this.ChartSplashPaint.IsEnableSplash) return;
+
+        var chart=this.GetOrderChart();
+        if (!chart) return;
+
+        var dragCenter=this.DragCenter;
+        if (!dragCenter) return;
+
+        var moveYSetp=dragCenter.LastMove.Y-e.clientY;
+        if(Math.abs(moveYSetp)<5) return;
+
+        var pixelTatio = GetDevicePixelRatio();
+        moveYSetp*=pixelTatio;
+        var rowHeight=chart.RowHeight;
+        if (Math.abs(moveYSetp)<rowHeight) return;
+
+        var bDraw=false;
+        if (moveYSetp>0)
+        {
+            var moveCount=Math.abs(moveYSetp)/rowHeight;
+            if (this.GotoNextPage({ Move:{ Count:moveCount }})) bDraw=true;
+        }
+        else if (moveYSetp<0)
+        {
+             var moveCount=Math.abs(moveYSetp)/rowHeight;
+            if (this.GotoPreviousPage({ Move:{ Count:moveCount }})) bDraw=true;
+        }
+
+        dragCenter.LastMove.X=e.clientX;
+        dragCenter.LastMove.Y=e.clientY;
+
+        this.SetCursor({Cursor:"grabbing"});
+
+        if (bDraw) 
+        {
+            this.Draw();
+            this.DelayGotoBasePage();
+        }
+    }
+
+    DocOnMouseUp(e)
+    {
+        //清空事件
+        document.onmousemove=null;
+        document.onmouseup=null;
+
+        this.DragCenter=null;
+        this.DelayGotoBasePage();
+
+        this.SetCursor({Cursor:"default"});
+    }
+
+    UIOnMouseMove(e)
+    {
+        if (this.DragCenter) return;
+        
+
+        var pixelTatio = GetDevicePixelRatio();
+        var x = (e.clientX-this.UIElement.getBoundingClientRect().left)*pixelTatio;
+        var y = (e.clientY-this.UIElement.getBoundingClientRect().top)*pixelTatio;
+        
+        var oldMouseOnStatus=this.LastMouseStatus.MouseOnStatus;
+        this.LastMouseStatus.OnMouseMove=null;
+
+        var bDrawTooltip=false;
+        if (this.LastMouseStatus.TooltipStatus) bDrawTooltip=true;
+        this.LastMouseStatus.TooltipStatus=null;
+        var chartTooltipData=null;
+        this.LastMouseStatus.OnMouseMove={ X:x, Y:y };
+        var mouseStatus={ Cursor:"default", Name:"Default"};;   //鼠标状态
+        
+        var chart=this.GetOrderChart();
+        var bDraw=false;
+        var cell=null;
+        if (chart)
+        {
+            var data=chart.OnMouseOn(x, y, e);  //单元格提示信息
+            if (data)
+            {
+                if (data.Redraw===true) bDraw=data.Redraw;
+                if (data.Cell)
+                {
+                    cell=data.Cell;
+                    bDrawTooltip=true;
+                }
+                //this.LastMouseStatus.TooltipStatus={ X:x, Y:y, Data:tooltipData, ClientX:e.clientX, ClientY:e.clientY };
+            }
+        }
+
+        if (bDraw) this.Draw();
+
+        this.SendMouseOnEvent({ Data:cell, X:x, Y:y, FuncName:"UIOnMouseMove" });
+
+        if (this.LastMouseStatus.TooltipStatus) 
+        {
+            var xTooltip = e.clientX-this.UIElement.getBoundingClientRect().left;
+            var yTooltip = e.clientY-this.UIElement.getBoundingClientRect().top;
+            //this.DrawFloatTooltip({X:xTooltip, Y:yTooltip, YMove:20/pixelTatio},this.LastMouseStatus.TooltipStatus.Data);
+        }
+        else
+        {
+            this.HideFloatTooltip();
+        }
+    }
+
+    SendMouseOnEvent(data)
+    {
+        var event=this.GetEventCallback(JSCHART_EVENT_ID.ON_MOVEON_ORDER_CELL);
+        if (!event || !event.Callback) return;
+
+        event.Callback(event,data, this)
+    }
+
+    //设置鼠标形状 {Cursor:鼠标形状 }
+    SetCursor(obj)
+    {
+        if (!obj || !obj.Cursor) return;
+
+        if (obj.Cursor=="default") 
+            this.UIElement.style.cursor="default";
+        else
+            this.UIElement.style.cursor=obj.Cursor;
+    }
+
+    UIOnDblClick(e)
+    {
+        var pixelTatio = GetDevicePixelRatio();
+        var x = (e.clientX-this.UIElement.getBoundingClientRect().left)*pixelTatio;
+        var y = (e.clientY-this.UIElement.getBoundingClientRect().top)*pixelTatio;
+
+        var chart=this.GetOrderChart();
+        if (chart) chart.OnDblClick(x,y,e);
+    }
+
+    UIOnContextMenu(e)
+    {
+        e.preventDefault();
+    }
+
+    UIOnMounseOut(e)
+    {
+        this.ClearMoveOnStatus("UIOnMouseleave");
+
+        this.HideAllTooltip();
+    }
+
+    UIOnMouseleave(e)
+    {
+        this.ClearMoveOnStatus("UIOnMouseleave");
+
+        this.HideAllTooltip();
+    }
+
+    ClearMoveOnStatus(funcName)
+    {
+        var chart=this.GetOrderChart();
+        if (!chart) return;
+
+        if (!chart.MoveOnData.Data) return;
+        
+        chart.MoveOnData.Data=null;
+        this.Draw();
+
+        this.SendMouseOnEvent({ Data:null, X:null, Y:null, FuncName:funcName });
+    }
+
+    //option ={ Move:{ Step:1, Page: 1 }}
+    GotoNextPage(option)
+    {
+        if (!this.Data || !IFrameSplitOperator.IsNonEmptyArray(this.Data.Data)) return false;
+        var chart=this.GetOrderChart();
+        if (!chart) return false;
+       
+        var pageSize=chart.GetPageSize();
+        if (pageSize>this.Data.Data.length) return false;
+
+        var moveStep=1;
+        if (option && option.Move)
+        {
+            var item=option.Move;
+            if (IFrameSplitOperator.IsPlusNumber(item.Step)) 
+            {
+                moveStep=item.Step;
+            }
+            else if (IFrameSplitOperator.IsPlusNumber(item.Page))
+            {
+                moveStep=pageSize;
+            }
+        }
+       
+        var offset=this.Data.DataOffset+moveStep;
+        if (offset+pageSize==this.Data.Data.length-1) return false;
+
+        if (offset+pageSize>this.Data.Data.length)  //最后一页不够一屏调整到满屏
+        {
+            this.Data.DataOffset=this.Data.Data.length-pageSize;
+        }
+        else
+        {
+            this.Data.DataOffset=offset;
+        }
+
+        return true;
+    }
+
+    //option ={ Move:{ Step:1, Page: 1 }}
+    GotoPreviousPage(option)
+    {
+        if (!this.Data || !IFrameSplitOperator.IsNonEmptyArray(this.Data.Data)) return false;
+        var chart=this.GetOrderChart();
+        if (!chart) return false;
+        if (this.Data.DataOffset<=0) return false;
+
+        var pageSize=chart.GetPageSize();
+
+        var moveStep=1;
+        if (option && option.Move)
+        {
+            var item=option.Move;
+            if (IFrameSplitOperator.IsPlusNumber(item.Step)) 
+            {
+                moveStep=item.Step;
+            }
+            else if (IFrameSplitOperator.IsPlusNumber(item.Page))
+            {
+                moveStep=pageSize;
+            }
+        }
+
+        var offset=this.Data.DataOffset-moveStep;
+        if (offset<0) offset=0;
+        this.Data.DataOffset=offset;
+
+        return true;
+    }
+
+    ReloadResource(option)
+    {
+        this.Frame.ReloadResource(option);
+        
+        for(var i=0;i<this.ChartPaint.length;++i)
+        {
+            var item=this.ChartPaint[i];
+            if (item.ReloadResource) item.ReloadResource(option);
+        }
+
+        if (option && (option.Redraw || option.Draw))
+        {
+            this.SetSizeChange(true);
+            this.Draw();
+        }
+    }
+
+    DelayGotoBasePage()
+    {
+        this.StopGotoBasePageTimer();
+        if (this.IsInBasePage()) return;
+
+        var config=this.GotoBasePageConfig;
+        if (config.Enable===false) return;
+
+        if (this.DragCenter) return;  //拖动中不启动自动回到基准页
+        
+        config.StartTime=new Date();
+        config.Timer=setTimeout(()=> 
+        { 
+            if (this.IsInBasePage()) return;
+            
+            this.GotoBasePage({ Draw:true });
+
+        },config.Frequency);
+    }
+
+    StopGotoBasePageTimer()
+    {
+        var config=this.GotoBasePageConfig;
+        clearTimeout(config.Timer);
+        config.Timer = null;
+        config.StartTime=null;
+    }
+
+    StopRefreshTimer()
+    {
+        clearInterval(this.RefreshTimer);
+        this.RefreshTimer=null;
+    }
+
+    StartRefreshTimer()
+    {
+        this.RefreshTimer=setInterval(()=>
+        {
+            var config=this.GotoBasePageConfig;
+            if (config.Enable && config.Timer && config.StartTime)
+                this.Draw();
+
+        }, this.RefreshFrequency);
+    }
+
+    static JsonDataToOrderData(data)
+    {
+        var symbol=data.symbol;
+        var result=[];
+        if (!IFrameSplitOperator.IsNonEmptyArray(data.data)) return result;
+
+        for(var i=0;i<data.data.length;++i)
+        {
+            var item=data.data[i];
+
+            var newItem={ Price:item.Price, Data:{ } };
+            if (item.BGColor) newItem.BGColor=item.BGColor;
+            if (IFrameSplitOperator.IsNumber(item.BGColorID)) newItem.BGColorID=item.BGColorID;
+            if (item.Color) newItem.Color=item.Color;
+            if (IFrameSplitOperator.IsNumber(item.ColorID)) newItem.ColorID=item.ColorID;
+
+            if (item.Data)
+            {
+                if (IFrameSplitOperator.IsObject(item.Data[201])) newItem.Data.ReserveNumber1=item.Data[201];
+                if (IFrameSplitOperator.IsObject(item.Data[202])) newItem.Data.ReserveNumber2=item.Data[202];
+                if (IFrameSplitOperator.IsObject(item.Data[203])) newItem.Data.ReserveNumber3=item.Data[203];
+                if (IFrameSplitOperator.IsObject(item.Data[204])) newItem.Data.ReserveNumber4=item.Data[204];
+                if (IFrameSplitOperator.IsObject(item.Data[205])) newItem.Data.ReserveNumber5=item.Data[205];
+                if (IFrameSplitOperator.IsObject(item.Data[206])) newItem.Data.ReserveNumber6=item.Data[206];
+                if (IFrameSplitOperator.IsObject(item.Data[207])) newItem.Data.ReserveNumber7=item.Data[207];
+                if (IFrameSplitOperator.IsObject(item.Data[208])) newItem.Data.ReserveNumber8=item.Data[208];
+                if (IFrameSplitOperator.IsObject(item.Data[209])) newItem.Data.ReserveNumber9=item.Data[209];
+                if (IFrameSplitOperator.IsObject(item.Data[210])) newItem.Data.ReserveNumber10=item.Data[210];
+            }
+            
+            result.push(newItem);
+        }
+
+        return result;
+    }
+
+    static JsonDataToFooterData(data)
+    {
+        if (!data || !data.footer) return null;
+
+        var footerData={ Left:[], Right:[] };
+        if (IFrameSplitOperator.IsNonEmptyArray(data.footer.left))
+        {
+            for(var i=0;i<data.footer.left.length;++i)
+            {
+                var item=data.footer.left[i];
+                if (!item) continue;
+
+                var newItem={ };
+
+                if (item.BGColor) newItem.BGColor=item.BGColor;
+                if (IFrameSplitOperator.IsNumber(item.BGColorID)) newItem.BGColorID=item.BGColorID;
+                if (item.Color) newItem.Color=item.Color;
+                if (IFrameSplitOperator.IsNumber(item.ColorID)) newItem.ColorID=item.ColorID;
+                if (item.Text) newItem.Text=item.Text;
+
+                footerData.Left[i]=newItem;
+            }
+        }
+
+
+        if (IFrameSplitOperator.IsNonEmptyArray(data.footer.right))
+        {
+            for(var i=0;i<data.footer.right.length;++i)
+            {
+                var item=data.footer.right[i];
+                if (!item) continue;
+
+                var newItem={ };
+
+                if (item.BGColor) newItem.BGColor=item.BGColor;
+                if (IFrameSplitOperator.IsNumber(item.BGColorID)) newItem.BGColorID=item.BGColorID;
+                if (item.Color) newItem.Color=item.Color;
+                if (IFrameSplitOperator.IsNumber(item.ColorID)) newItem.ColorID=item.ColorID;
+                if (item.Text) newItem.Text=item.Text;
+
+                 footerData.Right[i]=newItem;
+            }
+        }
+
+        return footerData;
+    }
+
+}
+
+
+class JSOrderFrame
+{
+    ChartBorder;
+    Canvas;                            //画布
+
+    //BorderColor=g_JSChartResource.DealList.BorderColor;    //边框线
+
+    LogoTextColor=g_JSChartResource.FrameLogo.TextColor;
+    LogoTextFont=g_JSChartResource.FrameLogo.Font;
+
+    ReloadResource(resource)
+    {
+        this.BorderColor=g_JSChartResource.DealList.BorderColor;    //边框线
+        this.LogoTextColor=g_JSChartResource.FrameLogo.TextColor;
+        this.LogoTextFont=g_JSChartResource.FrameLogo.Font;
+    }
+
+    Draw(option)
+    {
+        var left=ToFixedPoint(this.ChartBorder.GetLeft());
+        var top=ToFixedPoint(this.ChartBorder.GetTop());
+        var right=ToFixedPoint(this.ChartBorder.GetRight());
+        var bottom=ToFixedPoint(this.ChartBorder.GetBottom());
+        var width=right-left;
+        var height=bottom-top;
+    }
+
+    DrawLogo()
+    {
+        var text=g_JSChartResource.FrameLogo.Text;
+        if (!IFrameSplitOperator.IsString(text)) return;
+
+        this.Canvas.fillStyle=this.LogoTextColor;
+        this.Canvas.font=this.LogoTextFont;
+        this.Canvas.textAlign = 'left';
+        this.Canvas.textBaseline = 'bottom';
+       
+        var x=this.ChartBorder.GetLeft()+5;
+        var y=this.ChartBorder.GetBottom()-5;
+        this.Canvas.fillText(text,x,y); 
+    }
+}
+
+var ORDER_COLUMN_ID=
+{
+    PRICE_ID:0,
+
+    //预留数值类型 10个
+    RESERVE_NUMBER1_ID:201,         //ReserveNumber1:
+    RESERVE_NUMBER2_ID:202,
+    RESERVE_NUMBER3_ID:203,
+    RESERVE_NUMBER4_ID:204,
+    RESERVE_NUMBER5_ID:205,
+    RESERVE_NUMBER6_ID:206,
+    RESERVE_NUMBER7_ID:207,
+    RESERVE_NUMBER8_ID:208,
+    RESERVE_NUMBER9_ID:209,
+    RESERVE_NUMBER10_ID:210,
+
+    //预留字符串类型 10个  301-399
+    RESERVE_STRING1_ID:301,         //ReserveString1:
+    RESERVE_STRING2_ID:302,
+    RESERVE_STRING3_ID:303,
+    RESERVE_STRING4_ID:304,
+    RESERVE_STRING5_ID:305,
+    RESERVE_STRING6_ID:306,
+    RESERVE_STRING7_ID:307,
+    RESERVE_STRING8_ID:308,
+    RESERVE_STRING9_ID:309,
+    RESERVE_STRING10_ID:310,
+}
+
+var MAP_ORDER_COLUMN_FIELD=new Map(
+[
+    [ORDER_COLUMN_ID.RESERVE_NUMBER1_ID,"ReserveNumber1"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER2_ID,"ReserveNumber2"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER3_ID,"ReserveNumber3"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER4_ID,"ReserveNumber4"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER5_ID,"ReserveNumber5"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER6_ID,"ReserveNumber6"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER7_ID,"ReserveNumber7"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER8_ID,"ReserveNumber8"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER9_ID,"ReserveNumber9"],
+    [ORDER_COLUMN_ID.RESERVE_NUMBER10_ID,"ReserveNumber10"],
+
+    [ORDER_COLUMN_ID.RESERVE_STRING1_ID,"ReserveString1"],
+    [ORDER_COLUMN_ID.RESERVE_STRING2_ID,"ReserveString2"],
+    [ORDER_COLUMN_ID.RESERVE_STRING3_ID,"ReserveString3"],
+    [ORDER_COLUMN_ID.RESERVE_STRING4_ID,"ReserveString4"],
+    [ORDER_COLUMN_ID.RESERVE_STRING5_ID,"ReserveString5"],
+    [ORDER_COLUMN_ID.RESERVE_STRING6_ID,"ReserveString6"],
+    [ORDER_COLUMN_ID.RESERVE_STRING7_ID,"ReserveString7"],
+    [ORDER_COLUMN_ID.RESERVE_STRING8_ID,"ReserveString8"],
+    [ORDER_COLUMN_ID.RESERVE_STRING9_ID,"ReserveString9"],
+    [ORDER_COLUMN_ID.RESERVE_STRING10_ID,"ReserveString10"],
+
+]);
+
+
+class ChartOrderList
+{
+    Canvas=null;                        //画布
+    ChartBorder=null;                   //边框信息
+    ChartFrame=null;                    //框架画法
+    Name=null;                          //名称
+    ClassName='ChartOrderList';     //类名
+    IsDrawFirst=false;
+    GetEventCallback=null;
+    Data=null;                          //数据 { Data:[ { Price:, Color:, BGColor:, Data:{ } } ], Offset: }
+    GotoBasePageConfig=null;
+    Symbol=null;
+    Decimal=2; //小数位数
+    IsShowHeader=true;      //是否显示表头
+    IsShowHeaderBorder=false; //是否显示表头边框线
+    IsShowFooter=true;      //是否显示页脚
+    SelectedData={ Data:null, Enable:true };         //{ Data:{ ColIndex:null, Price:null, Type:null }, Enable:是否启动 }
+    MoveOnData={ Data:null, Enable:true };                         //鼠标在上面
+
+    SizeChange=true;
+
+    //涨跌颜色
+    PriceConfig=
+    {
+        Up:{ Color:g_JSChartResource.OrderList.UpTextColor, ColorID:g_JSChartResource.OrderList.UpTextColorID },
+        Down:{ Color:g_JSChartResource.OrderList.DownTextColor, ColorID:g_JSChartResource.OrderList.DownTextColorID },
+        Unchange:{ Color:g_JSChartResource.OrderList.UnchangeTextColor, ColorID:g_JSChartResource.OrderList.UnchangeTextColorID }
+    }
+    
+    BorderColor=g_JSChartResource.OrderList.BorderColor;    //边框线
+
+    SelectedConfig={ BGColor:g_JSChartResource.OrderList.Selected.BGColor, LineColor:g_JSChartResource.OrderList.Selected.LineColor, LineWidth:g_JSChartResource.OrderList.Selected.LineWidth };
+    MoveOnConfig={ LineColor:g_JSChartResource.OrderList.MoveOn.LineColor, LineWidth:g_JSChartResource.OrderList.MoveOn.LineWidth }
+
+    //表头配置
+    HeaderFontConfig={ Size:g_JSChartResource.OrderList.Header.Font.Size, Name:g_JSChartResource.OrderList.Header.Font.Name };
+    HeaderColor=g_JSChartResource.OrderList.Header.Color;
+    HeaderMargin=
+    { 
+        Left:g_JSChartResource.OrderList.Header.Margin.Left, 
+        Right:g_JSChartResource.OrderList.Header.Margin.Right, 
+        Top:g_JSChartResource.OrderList.Header.Margin.Top, 
+        Bottom:g_JSChartResource.OrderList.Header.Margin.Bottom
+    };
+
+    //表格内容配置
+    ItemFontConfig={ Size:g_JSChartResource.OrderList.Item.Font.Size, Name:g_JSChartResource.OrderList.Item.Font.Name };
+    ItemMargin=
+    { 
+        Left:g_JSChartResource.OrderList.Item.Margin.Left, 
+        Right:g_JSChartResource.OrderList.Item.Margin.Right, 
+        Top:g_JSChartResource.OrderList.Item.Margin.Top, 
+        Bottom:g_JSChartResource.OrderList.Item.Margin.Bottom,
+    };
+
+    FooterConfig=
+    {
+        Font:{ Size:g_JSChartResource.OrderList.Footer.Font.Size, Name:g_JSChartResource.OrderList.Footer.Font.Name },
+        Margin:CloneData(g_JSChartResource.OrderList.Footer.Margin),
+        ItemMargin:CloneData(g_JSChartResource.OrderList.Footer.ItemMargin),
+        ResetButton:CloneData(g_JSChartResource.OrderList.Footer.ResetButton),
+    }
+   
+    //缓存
+    HeaderFont=12*GetDevicePixelRatio() +"px 微软雅黑";
+    ItemFont=15*GetDevicePixelRatio() +"px 微软雅黑";
+    FooterFont=12*GetDevicePixelRatio() +"px 微软雅黑";
+
+    RowHeight=20;
+    RowCount=0;
+    HeaderHeight=0;
+    FooterHeight=0;
+
+    //自定义颜色
+    AryColor=g_JSChartResource.OrderList.AryColor.slice();
+
+    Column=
+    {
+        Left:
+        [ 
+            //{ Type:ORDER_COLUMN_ID.RESERVE_NUMBER1_ID, Title:"数值1", TextAlign:"center", Width:null, TextColor:g_JSChartResource.DealList.FieldColor.Time, MaxText:"8888.88" },
+        ],
+
+        Right:
+        [ 
+            //{ Type:ORDER_COLUMN_ID.RESERVE_NUMBER3_ID, Title:"数值3", TextAlign:"center", Width:null, TextColor:g_JSChartResource.DealList.FieldColor.Time, MaxText:"888888" }
+        ],
+
+        Center:{ Title:"", TextAlign:"center", MaxText:"88888.88" },
+    }
+    
+
+    RectClient={ };
+    RectCenter=null;    //上下可以拖动的中间区域
+    AryCellRect=[];    //{ Rect:, Type: 1=单行 }
+    AryFooterRect=[];
+
+    //Type:20=分时图
+    //{ Rect, Data, Index, Column, Type }}
+    TooltipRect=[];
+    MapDrawPrice=new Map(); //当前绘制的价格列表
+
+
+    SetOption(option)
+    {
+        if (!option) return;
+        if (option.Header)
+        {
+            var item=option.Header;
+            if (IFrameSplitOperator.IsBool(item.IsShow)) this.IsShowHeader=item.IsShow;
+            if (IFrameSplitOperator.IsBool(item.IsShowBorder)) this.IsShowHeaderBorder=item.IsShowBorder;
+        }
+
+        if (option.Footer)
+        {
+            var item=option.Footer;
+             if (IFrameSplitOperator.IsBool(item.IsShow)) this.IsShowFooter=item.IsShow;
+        }
+    }
+
+    ReloadResource(resource)
+    {
+       //涨跌颜色
+        PriceConfig=
+        {
+            Up:{ Color:g_JSChartResource.OrderList.UpTextColor, ColorID:g_JSChartResource.OrderList.UpTextColorID },
+            Down:{ Color:g_JSChartResource.OrderList.DownTextColor, ColorID:g_JSChartResource.OrderList.DownTextColorID },
+            Unchange:{ Color:g_JSChartResource.OrderList.UnchangeTextColor, ColorID:g_JSChartResource.OrderList.UnchangeTextColorID }
+        }
+
+        this.BorderColor=g_JSChartResource.OrderList.BorderColor;    //边框线
+
+        //表头配置
+        this.HeaderFontConfig={ Size:g_JSChartResource.OrderList.Header.Font.Size, Name:g_JSChartResource.OrderList.Header.Font.Name };
+        this.HeaderColor=g_JSChartResource.OrderList.Header.Color;
+        this.HeaderMargin=
+        { 
+            Left:g_JSChartResource.OrderList.Header.Margin.Left, 
+            Right:g_JSChartResource.OrderList.Header.Margin.Right, 
+            Top:g_JSChartResource.OrderList.Header.Margin.Top, 
+            Bottom:g_JSChartResource.OrderList.Header.Margin.Bottom
+        };
+
+        //表格内容配置
+        this.ItemFontConfig={ Size:g_JSChartResource.OrderList.Item.Font.Size, Name:g_JSChartResource.OrderList.Item.Font.Name };
+        this.ItemMargin=
+        { 
+            Left:g_JSChartResource.OrderList.Item.Margin.Left, 
+            Right:g_JSChartResource.OrderList.Item.Margin.Right, 
+            Top:g_JSChartResource.OrderList.Item.Margin.Top, 
+            Bottom:g_JSChartResource.OrderList.Item.Margin.Bottom,
+        };
+
+        this.FooterConfig=
+        {
+            Font:{ Size:g_JSChartResource.OrderList.Footer.Font.Size, Name:g_JSChartResource.OrderList.Footer.Font.Name },
+            Margin:CloneData(g_JSChartResource.OrderList.Footer.Margin),
+            ItemMargin:CloneData(g_JSChartResource.OrderList.Footer.ItemMargin),
+            ResetButton:CloneData(g_JSChartResource.OrderList.Footer.ResetButton),
+        }
+
+
+        this.SelectedConfig=
+        { 
+            BGColor:g_JSChartResource.OrderList.Selected.BGColor, 
+            LineColor:g_JSChartResource.OrderList.Selected.LineColor, 
+            LineWidth:g_JSChartResource.OrderList.Selected.LineWidth 
+        };
+        
+        this.AryColor=g_JSChartResource.OrderList.AryColor.slice();
+    }
+
+    GetColorByID(id)
+    {
+        if (!IFrameSplitOperator.IsNumber(id)) return null;
+        if (id<0 || id>=this.AryColor.length) return null;
+
+        return this.AryColor[id];
+    }
+
+    CreateColumnItem(item)
+    {
+        if (!item) return null;
+        var colItem=this.GetDefaultColunm(item.Type);
+        if (!colItem) return null;
+
+        if (item.Title) colItem.Title=item.Title;
+        if (item.TitleAlign) colItem.TitleAlign=item.TitleAlign;
+        if (item.HeaderColor) colItem.HeaderColor=item.HeaderColor;
+        if (item.TextAlign) colItem.TextAlign=item.TextAlign;
+        if (item.TextColor) colItem.TextColor=item.TextColor;
+        if (item.MaxText) colItem.MaxText=item.MaxText;
+
+        if (this.IsReserveNumber(item.Type))
+        {
+            if (item.Format) colItem.Format=item.Format;        //数据格式化设置{ Type:1=原始 2=千分位分割 3=万亿转换, ExFloatPrecision:万亿转换以后的小数位数 }
+            if (IFrameSplitOperator.IsNumber(item.ColorType))  colItem.ColorType=item.ColorType;        //0=默认 1=(>0, =0, <0) 2=(>=0, <0)
+            if (IFrameSplitOperator.IsNumber(item.FloatPrecision)) colItem.FloatPrecision=item.FloatPrecision;
+            if (item.StringFormat) colItem.StringFormat=item.StringFormat;      //"{0}%" 输出增加固定字符
+        }
+
+        if (item.MoveOn)
+        {
+            colItem.MoveOn={ };
+            if (item.MoveOn.LineColor) colItem.MoveOn.LineColor=item.MoveOn.LineColor;
+            if (IFrameSplitOperator.IsNumber(item.MoveOn.LineColorID)) colItem.MoveOn.LineColorID=item.MoveOn.LineColorID;
+            if (IFrameSplitOperator.IsNumber(item.MoveOn.LineWidth)) colItem.MoveOn.LineWidth=item.MoveOn.LineWidth;
+        }
+
+        return colItem
+    }
+
+    SetColumn(columnData)
+    {
+        if (!columnData) return;
+
+        if (columnData.Left && IFrameSplitOperator.IsArray(columnData.Left.Data))
+        {
+            this.Column.Left=[];
+            var aryData=columnData.Left.Data;
+            for(var i=0;i<aryData.length;++i)
+            {
+                var item=aryData[i];
+                var colItem=this.CreateColumnItem(item);
+                if (!colItem) continue;
+
+                this.Column.Left.push(colItem);
+            }
+        }
+
+        if (columnData.Right && IFrameSplitOperator.IsArray(columnData.Right.Data))
+        {
+            this.Column.Right=[];
+            var aryData=columnData.Right.Data;
+            for(var i=0;i<aryData.length;++i)
+            {
+                var item=aryData[i];
+                var colItem=this.CreateColumnItem(item);
+                if (!colItem) continue;
+
+                this.Column.Right.push(colItem);
+            }
+        }
+
+        if (columnData.Center)
+        {
+            item=columnData.Center;
+
+            var colItem=this.CreateColumnItem(item);
+            if (colItem) this.Column.Center=colItem;
+        }
+
+    }
+
+    GetDefaultColunm(id)
+    {
+        var DEFAULT_COLUMN=
+        [
+            { Type:ORDER_COLUMN_ID.PRICE_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"99999.99", FloatPrecision:2 },
+
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER1_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER2_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER3_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER4_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER5_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER6_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER7_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER8_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER9_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+            { Type:ORDER_COLUMN_ID.RESERVE_NUMBER10_ID, Title:"", TextAlign:"right", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"9999.99", FloatPrecision:2 },
+
+
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING1_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING2_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING3_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING4_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING5_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING6_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING7_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING8_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING9_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+            { Type:ORDER_COLUMN_ID.RESERVE_STRING10_ID, Title:"", TextAlign:"center", TextColor:g_JSChartResource.OrderList.FieldColor.Text, MaxText:"擎擎擎擎擎擎" },
+        ];
+
+        for(var i=0;i<DEFAULT_COLUMN.length;++i)
+        {
+            var item=DEFAULT_COLUMN[i];
+            if (item.Type==id) return item;
+        }
+
+        return null;
+    }
+
+
+    Draw()
+    {
+        this.AryCellRect=[];
+        this.AryFooterRect=[];
+        this.TooltipRect=[];
+        this.RectCenter=null;
+        this.MapDrawPrice.clear();
+        if (this.SizeChange) this.CalculateSize();
+        else this.UpdateCacheData();
+        
+        this.ClipClient();
+        this.DrawHeader();
+        this.DrawBodyBG();
+        this.DrawBorder();
+        this.DrawBody();
+        this.DrawFooter();
+        this.Canvas.restore();
+
+        this.SizeChange=false;
+    }
+
+    ClipClient()
+    {
+        this.Canvas.save();
+        this.Canvas.beginPath();
+        this.Canvas.rect(this.RectClient.Left,this.RectClient.Top,(this.RectClient.Right-this.RectClient.Left),(this.RectClient.Bottom-this.RectClient.Top));
+        //this.Canvas.stroke(); //调试用
+        this.Canvas.clip();
+    }
+
+    //更新缓存变量
+    UpdateCacheData()
+    {
+        this.RectClient.Left=this.ChartBorder.GetLeft();
+        this.RectClient.Right=this.ChartBorder.GetRight();
+        this.RectClient.Top=this.ChartBorder.GetTop();
+        this.RectClient.Bottom=this.ChartBorder.GetBottom();
+        this.Decimal=GetfloatPrecision(this.Symbol);
+    }
+
+    GetPageSize(recalculate) //recalculate 是否重新计算
+    {
+        if (recalculate) this.CalculateSize();
+
+        var size=this.RowCount;
+
+        return size;
+    }
+
+
+    CalculateColumnWidth(item)
+    {
+        this.Canvas.font=this.ItemFont;
+        var textWidth=this.Canvas.measureText(item.MaxText).width;
+        var width=textWidth+4+this.ItemMargin.Left+this.ItemMargin.Right;
+
+        if (item.Title) //标题文字宽度
+        {
+            this.Canvas.font=this.HeaderFont;
+            textWidth=this.Canvas.measureText(item.Title).width;
+            var titleWidth=textWidth+4+this.HeaderMargin.Right+this.HeaderMargin.Left;
+            if (width<titleWidth) width=titleWidth;
+        }
+
+        return width;
+    }
+
+    CalculateSize()   //计算大小
+    {
+        this.UpdateCacheData();
+
+        var pixelRatio=GetDevicePixelRatio();
+        this.HeaderFont=`${this.HeaderFontConfig.Size*pixelRatio}px ${ this.HeaderFontConfig.Name}`;
+        this.ItemFont=`${this.ItemFontConfig.Size*pixelRatio}px ${ this.ItemFontConfig.Name}`;
+        
+        var leftWidth=0, rightWidth=0, centerWidth=0, itemWidth=0;
+        var aryData=this.Column.Left;
+        for(var i=0; i<aryData.length; ++i)
+        {
+            var item=aryData[i];
+            item.Width=this.CalculateColumnWidth(item);
+            leftWidth+=item.Width;
+        }
+
+        var aryData=this.Column.Right;
+        for(var i=0;i<aryData.length;++i)
+        {
+            var item=aryData[i];
+            item.Width=this.CalculateColumnWidth(item);
+            rightWidth+=item.Width;
+        }
+
+        var item=this.Column.Center;
+        item.Width=this.CalculateColumnWidth(item);
+        centerWidth=item.Width;
+
+        var sumWidth=leftWidth+rightWidth+centerWidth;
+       
+        this.RectClient.TableWidth=sumWidth;
+        this.RectClient.LeftTableWidth=leftWidth;
+        this.RectClient.RightTableWidth=rightWidth;
+        this.RectClient.CenterWidth=centerWidth;
+        
+        this.HeaderHeight=this.GetFontHeight(this.HeaderFont,"擎")+ this.HeaderMargin.Top+ this.HeaderMargin.Bottom;
+        if (!this.IsShowHeader) this.HeaderHeight=0;
+
+        this.FooterHeight=0;
+        if (this.IsShowFooter)
+        {
+            var config=this.FooterConfig;
+            var iconSize=config.ResetButton.Size*pixelRatio;
+            var fontHeight=this.GetFontHeight(this.FooterFont,"擎")+config.ItemMargin.Top+config.ItemMargin.Bottom;
+            this.FooterHeight=Math.max(iconSize,fontHeight)+config.Margin.Top+config.Margin.Bottom;
+        }
+        
+        this.RowHeight=this.GetFontHeight(this.ItemFont,"擎")+ this.ItemMargin.Top+ this.ItemMargin.Bottom;
+        this.RowCount=parseInt((this.RectClient.Bottom-this.RectClient.Top-this.HeaderHeight-this.FooterHeight)/this.RowHeight);
+    }
+
+    DrawHeader()
+    {
+        if (!this.IsShowHeader) return;
+
+        var clientWidth=this.RectClient.Right-this.RectClient.Left;
+        var tableWidth=this.RectClient.TableWidth;
+        var xCenter=this.RectClient.Left+clientWidth/2;
+
+        this.Canvas.font=this.HeaderFont;
+        this.Canvas.fillStyle=this.HeaderColor;
+
+        //中间
+        var item=this.Column.Center;
+        var rtCenter={ Left:xCenter-item.Width/2, Width:item.Width, Top:this.RectClient.Top, Height:this.HeaderHeight };
+        rtCenter.Right=rtCenter.Left+rtCenter.Width;
+        rtCenter.Bottom=rtCenter.Top+rtCenter.Height;
+        this.DrawHeaderItem(rtCenter, item);
+
+        var aryData=this.Column.Left;
+        if (IFrameSplitOperator.IsNonEmptyArray(aryData))
+        {
+            var xRight=rtCenter.Left;
+            for(var i=aryData.length-1; i>=0; --i)
+            {
+                var item=aryData[i];
+                var rtItem={ Right:xRight, Width:item.Width, Top:this.RectClient.Top, Height:this.HeaderHeight };
+                rtItem.Left=rtItem.Right-rtItem.Width;
+                rtItem.Bottom=rtItem.Top+rtItem.Height;
+                this.DrawHeaderItem(rtItem, item);
+
+                xRight=rtItem.Left;
+            }
+        }
+
+        var aryData=this.Column.Right;
+        if (IFrameSplitOperator.IsNonEmptyArray(aryData))
+        {
+            var xLeft=rtCenter.Right;
+            for(var i=0;i<aryData.length; ++i)
+            {
+                var item=aryData[i];
+                var rtItem={ Left:xLeft, Width:item.Width, Top:this.RectClient.Top, Height:this.HeaderHeight };
+                rtItem.Right=rtItem.Left+rtItem.Width;
+                rtItem.Bottom=rtItem.Top+rtItem.Height;
+                this.DrawHeaderItem(rtItem, item);
+
+                xLeft=rtItem.Right;
+            }
+        }
+        
+    }
+
+    DrawHeaderItem(rtItem, item)
+    {
+        var y=rtItem.Bottom-this.HeaderMargin.Bottom;
+        var x=this.HeaderMargin.Left+rtItem.Left;
+        var textAlign=item.TextAlign;
+        if (item.TitleAlign) textAlign=item.TitleAlign;
+
+        if (textAlign=='center')
+        {
+            x=rtItem.Left+item.Width/2;
+            this.Canvas.textAlign="center";
+        }
+        else if (textAlign=='right')
+        {
+            x=rtItem.Right-this.HeaderMargin.Right;
+            this.Canvas.textAlign="right";
+        }
+        else
+        {
+            this.Canvas.textAlign="left";
+        }
+
+        this.Canvas.textBaseline="bottom";
+
+        var color=this.HeaderColor;
+        if (item.HeaderColor) color=item.HeaderColor;
+        this.Canvas.fillStyle=color;
+        this.Canvas.fillText(item.Title,x,y);
+    }
+
+    DrawBorder()
+    {
+        var clientWidth=this.RectClient.Right-this.RectClient.Left;
+        var tableWidth=this.RectClient.TableWidth;
+        var xCenter=this.RectClient.Left+clientWidth/2;
+
+        var left=ToFixedPoint(xCenter-this.RectClient.CenterWidth/2-this.RectClient.LeftTableWidth);
+        var right=ToFixedPoint(left+tableWidth);
+        var top=ToFixedPoint(this.RectClient.Top);
+        var bottom=ToFixedPoint(this.RectClient.Bottom);
+        var yCellTop=top;
+
+        this.Canvas.strokeStyle=this.BorderColor;
+        this.Canvas.beginPath();
+
+        if (this.IsShowHeader)
+        {
+            this.Canvas.moveTo(left,top+this.HeaderHeight);
+            this.Canvas.lineTo(right,top+this.HeaderHeight);
+            yCellTop=top+this.HeaderHeight;
+
+            if (this.IsShowHeaderBorder===false) top+=this.HeaderHeight;
+        }
+
+        if (this.IsShowFooter)
+        {
+            bottom-=this.FooterHeight;
+        }
+
+        //左右边框
+        this.Canvas.moveTo(left, top);
+        this.Canvas.lineTo(right, top);
+        this.Canvas.lineTo(right, bottom);
+        this.Canvas.lineTo(left, bottom);
+        this.Canvas.lineTo(left, top);
+
+        //横线
+        var yLine=yCellTop;
+        for(var i=0;i<this.RowCount;++i)
+        {
+            yLine+=this.RowHeight;
+            this.Canvas.moveTo(left, ToFixedPoint(yLine));
+            this.Canvas.lineTo(right, ToFixedPoint(yLine));
+        }
+
+        //竖线
+        var item=this.Column.Center;
+        var rtCenter={ Left:xCenter-item.Width/2, Width:item.Width, Top:this.RectClient.Top, Height:this.HeaderHeight };
+        rtCenter.Right=rtCenter.Left+rtCenter.Width;
+        rtCenter.Bottom=rtCenter.Top+rtCenter.Height;
+        this.RectCenter={ Left:rtCenter.Left, Right:rtCenter.Right, Width:rtCenter.Width, Top:yCellTop, Bottom:bottom };
+        this.RectCenter.Height=this.RectCenter.Bottom-this.RectCenter.Top;
+
+        this.Canvas.moveTo(ToFixedPoint(rtCenter.Left), top);
+        this.Canvas.lineTo(ToFixedPoint(rtCenter.Left), bottom);
+        this.Canvas.moveTo(ToFixedPoint(rtCenter.Right), top);
+        this.Canvas.lineTo(ToFixedPoint(rtCenter.Right), bottom);
+
+        //左边
+        var aryData=this.Column.Left;
+        if (IFrameSplitOperator.IsNonEmptyArray(aryData))
+        {
+            var xRight=rtCenter.Left;
+            for(var j=aryData.length-1; j>=1; --j)
+            {
+                var columnItem=aryData[j];
+                var rtItem={ Right:xRight, Width:columnItem.Width, Top:rtCenter.Top, Bottom:rtCenter.Bottom, Height:rtCenter.Height };
+                rtItem.Left=rtItem.Right-rtItem.Width;
+
+                this.Canvas.moveTo(ToFixedPoint(rtItem.Left), top);
+                this.Canvas.lineTo(ToFixedPoint(rtItem.Left), bottom);
+
+                xRight=rtItem.Left;
+            }
+        }
+
+        //右边
+        var aryData=this.Column.Right;
+        if (IFrameSplitOperator.IsNonEmptyArray(aryData))
+        {
+            var xLeft=rtCenter.Right;
+            for(var j=0; j<aryData.length-1; ++j)
+            {
+                var columnItem=aryData[j];
+                var rtItem={ Left:xLeft, Width:columnItem.Width, Top:rtCenter.Top, Bottom:rtCenter.Bottom, Height:rtCenter.Height };
+                rtItem.Right=rtItem.Left+rtItem.Width;
+
+                this.Canvas.moveTo(ToFixedPoint(rtItem.Right), top);
+                this.Canvas.lineTo(ToFixedPoint(rtItem.Right), bottom);
+
+                xLeft=rtItem.Right;
+            }
+        }
+        
+
+        this.Canvas.stroke();
+    }
+
+    DrawRowItemBG(rtItem, columnItem, data, cellInfo)
+    {
+        if (data.BGColor)
+        {
+            this.Canvas.fillStyle=data.BGColor;
+            this.Canvas.fillRect(rtItem.Left,rtItem.Top, rtItem.Width, rtItem.Height);
+        }
+    }
+
+    //单元格背景颜色
+    DrawBodyBG()
+    {
+        var drawSelectedInfo=null, drawMoveOnInfo=null;
+        this.DrawBody( (rtItem, columnItem, data, cellInfo)=>
+        {
+            this.DrawRowItemBG(rtItem, columnItem, data, cellInfo);
+            if (this.SelectedData && this.SelectedData.Enable && this.SelectedData.Data)
+            {
+                var selData=this.SelectedData.Data;
+                if (selData && selData.ColIndex==cellInfo.ColIndex && selData.Price==cellInfo.Price && selData.Type==cellInfo.Type)
+                {
+                    drawSelectedInfo={ Rect:rtItem, Column:columnItem, Data:data, CellInfo:cellInfo };
+                }
+            }
+
+            if (this.MoveOnData && this.MoveOnData.Enable && this.MoveOnData.Data)
+            {
+                var selData=this.MoveOnData.Data;
+                if (selData && selData.ColIndex==cellInfo.ColIndex && selData.Price==cellInfo.Price && selData.Type==cellInfo.Type)
+                {
+                    drawMoveOnInfo={ Rect:rtItem, Column:columnItem, Data:data, CellInfo:cellInfo };
+                }
+            }
+        });
+
+        if (drawSelectedInfo)
+        {
+            var rtItem=drawSelectedInfo.Rect;
+            this.Canvas.fillStyle=this.SelectedConfig.BGColor;
+            this.Canvas.fillRect(rtItem.Left+1,rtItem.Top+1, rtItem.Width-2, rtItem.Height-2);
+        }
+
+        if (drawMoveOnInfo)
+        {
+            var pixelTatio = GetDevicePixelRatio();
+            var config=this.MoveOnConfig;
+            var rtItem=drawMoveOnInfo.Rect;
+            var column=drawMoveOnInfo.Column;
+            var lineColor=config.LineColor;
+            var lineWidth=config.LineWidth;
+            if (column.MoveOn)
+            {
+                var config=column.MoveOn;
+                if (config.LineColor) lineColor=config.LineColor;
+                if (IFrameSplitOperator.IsNumber(config.LineColorID)) lineColor=this.GetColorByID(config.LineColorID);
+                if (IFrameSplitOperator.IsNumber(config.LineWidth)) lineWidth=config.LineWidth;
+            }
+            
+            this.Canvas.save();
+            if (IFrameSplitOperator.IsNumber(lineWidth)) this.Canvas.lineWidth=lineWidth;
+            this.Canvas.strokeStyle=lineColor;
+            this.Canvas.beginPath();
+            this.Canvas.rect(ToFixedRect(rtItem.Left),ToFixedRect(rtItem.Top),ToFixedRect(rtItem.Width),ToFixedRect(rtItem.Height));
+            this.Canvas.stroke();
+            this.Canvas.restore();
+        }
+       
+        return true;
+    }
+
+   
+    //绘制表格
+    DrawBody(drawItemCallback)
+    {
+        if (!this.Data) return;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.Data.Data)) return;
+
+        this.Canvas.font=this.ItemFont;
+        var top=this.RectClient.Top+this.HeaderHeight;
+        var left=this.RectClient.Left+this.HeaderMargin.Left;
+        var dataCount=this.Data.Data.length;
+        var index=this.Data.DataOffset;
+        var selectedRowData=null;
+
+        var clientWidth=this.RectClient.Right-this.RectClient.Left;
+        var tableWidth=this.RectClient.TableWidth;
+        var xCenter=this.RectClient.Left+clientWidth/2;
+        var yTop=this.RectClient.Top+this.HeaderHeight;
+
+        for(var i=0; i<this.RowCount && index<dataCount; ++i,++index)
+        {
+            var columnItem=this.Column.Center;
+            var rtCenter={ Top:yTop, Height:this.RowHeight, Left:xCenter-columnItem.Width/2, Width:columnItem.Width };
+            rtCenter.Bottom=rtCenter.Top+rtCenter.Height;
+            rtCenter.Right=rtCenter.Left+columnItem.Width;
+            var item=this.Data.Data[index];
+           
+            //价格
+            var drawInfo={ Color:"rgb(100,10,0)"};
+            this.FormatCenterItem(columnItem, item, drawInfo);
+            var cellInfo={ RowIndex:i, ColIndex:0, Type:0, Price:item.Price };
+            if (drawItemCallback) 
+            {
+                drawItemCallback(rtCenter, columnItem, drawInfo, cellInfo );
+            }
+            else 
+            {
+                this.DrawRowItem(rtCenter, columnItem, drawInfo, cellInfo);
+                this.MapDrawPrice.set(item.Price, item);
+            }
+
+            //左边
+            var aryData=this.Column.Left;
+            if (IFrameSplitOperator.IsNonEmptyArray(aryData))
+            {
+                var xRight=rtCenter.Left;
+                for(var j=aryData.length-1; j>=0; --j)
+                {
+                    var columnItem=aryData[j];
+                    var rtItem={ Right:xRight, Width:columnItem.Width, Top:rtCenter.Top, Bottom:rtCenter.Bottom, Height:rtCenter.Height };
+                    rtItem.Left=rtItem.Right-rtItem.Width;
+
+                    var drawInfo={ Color:columnItem.TextColor };
+                    if (this.IsReserveNumber(columnItem.Type))
+                    {
+                        this.FormatReserveNumber(columnItem, item, drawInfo);
+                    }
+                    
+                    var cellInfo={ RowIndex:i, ColIndex:j, Type:1, Price:item.Price };
+                    if (drawItemCallback) 
+                    {
+                        drawItemCallback(rtItem, columnItem, drawInfo, cellInfo);
+                    }
+                    else 
+                    {
+                        this.DrawRowItem(rtItem, columnItem, drawInfo, cellInfo);
+                        this.AryCellRect.push({ Rect:rtItem, CellInfo:cellInfo, Price:item.Price, Data:drawInfo.Data });
+                    }
+                    xRight=rtItem.Left;
+                }
+            }
+
+            //右边
+            var aryData=this.Column.Right;
+            if (IFrameSplitOperator.IsNonEmptyArray(aryData))
+            {
+                var xLeft=rtCenter.Right;
+                for(var j=0; j<aryData.length; ++j)
+                {
+                    var columnItem=aryData[j];
+                    var rtItem={ Left:xLeft, Width:columnItem.Width, Top:rtCenter.Top, Bottom:rtCenter.Bottom, Height:rtCenter.Height };
+                    rtItem.Right=rtItem.Left+rtItem.Width;
+
+                    var drawInfo={ Color:columnItem.TextColor };
+                    if (this.IsReserveNumber(columnItem.Type))
+                    {
+                        this.FormatReserveNumber(columnItem, item, drawInfo);
+                    }
+                    
+                    var cellInfo={ RowIndex:i, ColIndex:j, Type:2, Price:item.Price };
+                    if (drawItemCallback) 
+                    {
+                        drawItemCallback(rtItem, columnItem, drawInfo, cellInfo);
+                    }
+                    else 
+                    {
+                        this.DrawRowItem(rtItem, columnItem, drawInfo, cellInfo);
+                        this.AryCellRect.push({ Rect:rtItem, CellInfo:cellInfo, Price:item.Price, Data:drawInfo.Data });
+                    }
+
+                    xLeft=rtItem.Right;
+                }
+            }
+
+            yTop+=this.RowHeight;
+        }
+    }
+
+
+    GetPriceColor(price)
+    {
+        var config=this.PriceConfig;
+
+        if (!this.Data || !IFrameSplitOperator.IsNumber(this.Data.BasePrice) || !IFrameSplitOperator.IsNumber(price)) return config.Unchange;
+
+        if (price>this.Data.BasePrice) return config.Up;
+        else if (price<this.Data.BasePrice) return config.Down;
+        else return config.Unchange
+    }
+
+    FormatCenterItem(column, data, drawInfo)
+    {
+        var config=this.GetPriceColor(data.Price);
+        if (config)
+        {
+            if (config.Color) drawInfo.Color=config.Color;
+            if (IFrameSplitOperator.IsNumber(config.ColorID)) drawInfo.Color=this.GetColorByID(config.ColorID);
+        }
+
+        if (data.Color) drawInfo.Color=data.Color;
+        if (data.BGColor) drawInfo.BGColor=data.BGColor;
+        if (IFrameSplitOperator.IsNumber(data.ColorID)) drawInfo.Color=this.GetColorByID(data.ColorID);
+        if (IFrameSplitOperator.IsNumber(data.BGColorID)) drawInfo.BGColor=this.GetColorByID(data.BGColorID);
+
+        if (data.Text) drawInfo.Text=data.Text;
+        else if (IFrameSplitOperator.IsNumber(data.Price)) drawInfo.Text=`${data.Price.toFixed(this.Decimal)}`;
+    }
+
+    DrawRowItem(rtItem, columnItem, data, cellInfo)
+    {
+        var x=rtItem.Left+this.ItemMargin.Left;
+        var y=rtItem.Bottom-this.ItemMargin.Bottom;
+        if (columnItem.TextAlign=='center')
+        {
+            x=rtItem.Left+columnItem.Width/2;
+            this.Canvas.textAlign="center";
+        }
+        else if (columnItem.TextAlign=='right')
+        {
+            x=rtItem.Right-this.ItemMargin.Right;
+            this.Canvas.textAlign="right";
+        }
+        else
+        {
+            this.Canvas.textAlign="left";
+        }
+
+        this.Canvas.textBaseline="bottom";
+        if (data.Color) this.Canvas.fillStyle=data.Color;
+        if (data.Text) this.Canvas.fillText(data.Text, x, y);
+    }
+
+    FormatReserveNumber(column, data, drawInfo)
+    {
+        if (column.DefaultText) drawInfo.Text=column.DefaultText;
+
+        var fieldName=MAP_ORDER_COLUMN_FIELD.get(column.Type);
+        if (!data || !data.Data || !fieldName) return;
+
+        var item=data.Data[fieldName];
+        if (!IFrameSplitOperator.IsObject(item)) return;
+
+        drawInfo.Data=item;
+
+        if (item.Color) drawInfo.Color=item.Color;
+        if (item.BGColor) drawInfo.BGColor=item.BGColor;
+        if (IFrameSplitOperator.IsNumber(item.ColorID)) drawInfo.Color=this.GetColorByID(item.ColorID);
+        if (IFrameSplitOperator.IsNumber(item.BGColorID)) drawInfo.BGColor=this.GetColorByID(item.BGColorID);
+
+        if (item.Text) 
+        {
+            drawInfo.Text=item.Text;
+        }
+        else if (IFrameSplitOperator.IsNumber(item.Value))
+        {
+            var dec=2;
+            if (IFrameSplitOperator.IsNumber(column.FloatPrecision)) dec=column.FloatPrecision;
+            var value=item.Value;
+            var text=value.toFixed(dec);
+            if (column.Format && IFrameSplitOperator.IsNumber(column.Format.Type))
+            {
+                var format=column.Format;
+                switch(format.Type)
+                {
+                    case 1: //原始数据
+                        text=value.toFixed(dec);
+                        break;
+                    case 2: //千分位分割
+                        text=IFrameSplitOperator.FormatValueThousandsString(value, dec);
+                        break;
+                    case 3:
+                        var exfloatPrecision=1;
+                        if (IFrameSplitOperator.IsNumber(format.ExFloatPrecision)) exfloatPrecision=format.ExFloatPrecision;
+                        text=IFrameSplitOperator.FormatValueStringV2(value, dec,exfloatPrecision);
+                        break;
+                }
+            }
+
+            if (column.StringFormat && text) text=column.StringFormat.replace("{0}", text);
+
+            drawInfo.Text=text;
+        }
+    }
+
+    FormatReserveString(column, data, drawInfo)
+    {
+        if (column.DefaultText) drawInfo.Text=column.DefaultText;
+
+        var fieldName=MAP_DEAL_COLUMN_FIELD.get(column.Type);
+        if (!data || !fieldName) return;
+
+        var item=data[fieldName];
+        if (IFrameSplitOperator.IsObject(item))
+        {
+            if (item.Text) drawInfo.Text=item.Text;
+            if (item.TextColor) drawInfo.TextColor=item.TextColor;
+            if (item.BGColor) drawInfo.BGColor=item.BGColor;
+        }
+        else if (IFrameSplitOperator.IsString(item))
+        {
+            drawInfo.Text=item;
+        }
+
+        if (item && item.Tooltip && IFrameSplitOperator.IsNonEmptyArray(item.Tooltip.AryText))
+        {
+            drawInfo.Tooltip=
+            { 
+                Type:2, 
+                Data:{ AryText:item.Tooltip.AryText }
+            }
+        }
+    }
+
+
+    DrawResetButton()
+    {
+        var pixelRatio=GetDevicePixelRatio();
+        var config=this.FooterConfig.ResetButton;
+        var margin=this.FooterConfig.Margin;
+        var iconSize=config.Icon.Size*pixelRatio;
+
+        var clientWidth=this.RectClient.Right-this.RectClient.Left;
+        var tableWidth=this.RectClient.TableWidth;
+        var xCenter=this.RectClient.Left+clientWidth/2;
+        var yCenter=this.RectClient.Bottom-this.FooterHeight+margin.Top+(this.FooterHeight-margin.Top-margin.Bottom)/2;
+
+        var rtIcon={ Left:xCenter-iconSize/2, Top:yCenter-iconSize/2, Width:iconSize, Height:iconSize };
+        rtIcon.Right=rtIcon.Left+rtIcon.Width;
+        rtIcon.Bottom=rtIcon.Top+rtIcon.Height;
+
+        var bgColor=null;
+        if (this.MoveOnData && this.MoveOnData.Data && this.MoveOnData.Data.Type==10)
+        {
+            if (config.MoveOnColor) bgColor=config.MoveOnColor;
+        }
+        else if (config.BGColor)    //背景
+        {
+            bgColor=config.BGColor;
+        }
+
+        if (bgColor)
+        {
+            var btnSize=config.Size*pixelRatio;
+            var rtButton={ Left:xCenter-btnSize/2, Top:yCenter-btnSize/2, Width:btnSize, Height:btnSize };
+            rtButton.Right=rtButton.Left+rtButton.Width;
+            rtButton.Bottom=rtButton.Top+rtButton.Height;
+            this.Canvas.fillStyle=bgColor;
+            this.Canvas.fillRect(rtButton.Left,rtButton.Top, rtButton.Width, rtButton.Height);
+        }
+        
+        var bEnable=false;
+        var text=config.Icon.LockedText;
+        if (this.GotoBasePageConfig && this.GotoBasePageConfig.Locked===false)
+        {
+            bEnable=true;
+            text=config.Icon.Text;
+            //进度
+            if (config.ArcColor)
+            {
+                var value=this.GetGotoBasePageProgress();
+                if (value>=0)
+                {
+                    // 起始角度、结束角度（角度值）
+                    const startAngle = -90;
+                    const endAngle = startAngle+value*360;
+
+                    // 转弧度
+                    const startRad = Math.PI / 180 * startAngle;
+                    const endRad = Math.PI / 180 * endAngle;
+
+                    this.Canvas.beginPath();
+                    this.Canvas.moveTo(xCenter, yCenter);        // 移动到圆心
+                    this.Canvas.arc(xCenter, yCenter,config.Size*pixelRatio/2, startRad, endRad); // 画圆弧
+                    this.Canvas.closePath();           // 闭合路径（自动连回圆心）
+                    this.Canvas.fillStyle=config.ArcColor;
+                    this.Canvas.fill();
+                }
+            }
+        }
+
+        //图标
+        var font=`${iconSize}px ${config.Icon.Family}`;
+        this.Canvas.font=font;
+        this.Canvas.textBaseline="bottom";
+        this.Canvas.textAlign="left";
+        this.Canvas.fillStyle=config.Icon.Color;
+        this.Canvas.fillText(text,rtIcon.Left,rtIcon.Bottom);
+
+        var cellInfo={ Type:10 };
+        this.AryFooterRect.push({ Rect:rtIcon, CellInfo:cellInfo , Data:{ Enable:bEnable } });
+    }
+
+    GetGotoBasePageProgress()
+    {
+        var config=this.GotoBasePageConfig;
+        if (!config) return -1;
+        if (config.Timer==null) return -1;
+        if (!config.StartTime) return -1;
+
+        var maxValue=config.Frequency;
+        var nowTime=new Date();
+        var diff=nowTime-config.StartTime;
+
+        var value=diff/config.Frequency;
+        return value;
+    }
+
+    DrawFooter()
+    {
+        if (!this.IsShowFooter) return;
+
+        this.DrawResetButton();
+        this.DrawFooterBody();
+    }
+
+
+    DrawFooterBody()
+    {
+        if (!this.Data || !this.Data.FooterData) return;
+
+        var clientWidth=this.RectClient.Right-this.RectClient.Left;
+        var tableWidth=this.RectClient.TableWidth;
+        var xCenter=this.RectClient.Left+clientWidth/2;
+
+        var margin=this.FooterConfig.Margin;
+        var columnItem=this.Column.Center;
+        var rtCenter={ Bottom:this.RectClient.Bottom-margin.Bottom, Height:this.FooterHeight-(margin.Top+margin.Bottom), Left:xCenter-columnItem.Width/2, Width:columnItem.Width };
+        rtCenter.Top=rtCenter.Bottom-rtCenter.Height;
+        rtCenter.Right=rtCenter.Left+columnItem.Width;
+
+        this.Canvas.font=this.FooterFont;
+
+        var item=this.Data.FooterData;
+        //左边
+        var aryData=this.Column.Left;
+        var aryLeftData=item.Left;
+        if (IFrameSplitOperator.IsNonEmptyArray(aryData) && IFrameSplitOperator.IsNonEmptyArray(aryLeftData))
+        {
+            var xRight=rtCenter.Left;
+            for(var j=aryData.length-1; j>=0; --j)
+            {
+                var columnItem=aryData[j];
+                var rtItem={ Right:xRight, Width:columnItem.Width, Top:rtCenter.Top, Bottom:rtCenter.Bottom, Height:rtCenter.Height };
+                rtItem.Left=rtItem.Right-rtItem.Width;
+
+                var drawInfo={ };
+                
+                this.FormatFooterCell(columnItem, aryLeftData[j], drawInfo);
+                if (drawInfo.BGColor)
+                {
+                    this.Canvas.fillStyle=drawInfo.BGColor;
+                    this.Canvas.fillRect(rtItem.Left,rtItem.Top, rtItem.Width, rtItem.Height);
+                }
+                
+
+                var cellInfo={ RowIndex:0, ColIndex:j, Type:3 };
+                this.DrawFooterItem(rtItem, columnItem, drawInfo, cellInfo);
+                //this.AryCellRect.push({ Rect:rtItem, CellInfo:cellInfo, Price:item.Price, Data:drawInfo.Data });
+                
+                xRight=rtItem.Left;
+            }
+        }
+
+        //右边
+        var aryData=this.Column.Right;
+        var aryRightData=item.Right;
+        if (IFrameSplitOperator.IsNonEmptyArray(aryData) && IFrameSplitOperator.IsNonEmptyArray(aryRightData))
+        {
+            var xLeft=rtCenter.Right;
+            for(var j=0; j<aryData.length; ++j)
+            {
+                var columnItem=aryData[j];
+                var rtItem={ Left:xLeft, Width:columnItem.Width, Top:rtCenter.Top, Bottom:rtCenter.Bottom, Height:rtCenter.Height };
+                rtItem.Right=rtItem.Left+rtItem.Width;
+
+                var drawInfo={ };
+                this.FormatFooterCell(columnItem, aryRightData[j], drawInfo);
+                if (drawInfo.BGColor)
+                {
+                    this.Canvas.fillStyle=drawInfo.BGColor;
+                    this.Canvas.fillRect(rtItem.Left,rtItem.Top, rtItem.Width, rtItem.Height);
+                }
+
+                var cellInfo={ RowIndex:0, ColIndex:j, Type:4 };
+                this.DrawFooterItem(rtItem, columnItem, drawInfo, cellInfo);
+                //this.AryCellRect.push({ Rect:rtItem, CellInfo:cellInfo, Price:item.Price, Data:drawInfo.Data });
+
+                xLeft=rtItem.Right;
+            }
+        }
+
+    }
+
+    FormatFooterCell(column, item, drawInfo)
+    {
+        if (!item) return;
+
+        if (item.BGColor) drawInfo.BGColor=item.BGColor;
+        if (item.Color) drawInfo.Color=item.Color;
+        if (item.BGColor) drawInfo.BGColor=item.BGColor;
+        if (IFrameSplitOperator.IsNumber(item.ColorID)) drawInfo.Color=this.GetColorByID(item.ColorID);
+        if (IFrameSplitOperator.IsNumber(item.BGColorID)) drawInfo.BGColor=this.GetColorByID(item.BGColorID);
+        if (item.Text) drawInfo.Text=item.Text;
+    }
+
+    DrawFooterItem(rtItem, columnItem, data, cellInfo)
+    {
+        var itemMargin=this.FooterConfig.ItemMargin;
+        var x=rtItem.Left+itemMargin.Left;
+        var y=rtItem.Bottom-itemMargin.Bottom;
+        var textAlign="center";
+        if (data.TextAlign) textAlign=data.TextAlign;
+
+        if (textAlign=='center')
+        {
+            x=rtItem.Left+columnItem.Width/2;
+            this.Canvas.textAlign="center";
+        }
+        else if (textAlign=='right')
+        {
+            x=rtItem.Right-itemMargin.Right;
+            this.Canvas.textAlign="right";
+        }
+        else
+        {
+            this.Canvas.textAlign="left";
+        }
+
+        this.Canvas.textBaseline="bottom";
+        if (data.Color) this.Canvas.fillStyle=data.Color;
+        if (data.Text) this.Canvas.fillText(data.Text, x, y);
+    }
+
+ 
+    GetFontHeight(font,word)
+    {
+        return GetFontHeight(this.Canvas, font, word);
+    }
+
+    OnMouseDown(x,y,e)    //Type: 1=行
+    {
+        if (!this.Data) return null;
+
+        var pixelTatio = GetDevicePixelRatio();
+        var insidePoint={X:x/pixelTatio, Y:y/pixelTatio};
+        var uiElement;
+        if (this.UIElement) uiElement={Left:this.UIElement.getBoundingClientRect().left, Top:this.UIElement.getBoundingClientRect().top};
+        else uiElement={Left:null, Top:null};
+
+        var cell=this.PtInCell(x,y);
+        if (cell)
+        {
+            var bRedraw=true;
+            var cellInfo=cell.CellInfo;
+            var selData=this.SelectedData.Data;
+            if (selData && selData.ColIndex==cellInfo.ColIndex && selData.Price==cell.Price && selData.Type==cellInfo.Type)
+            {
+                bRedraw=false;
+            }
+            else
+            {
+                this.SelectedData.Data={ ColIndex:cellInfo.ColIndex, Price:cell.Price, Type:cellInfo.Type };
+            }
+
+            var eventID=JSCHART_EVENT_ID.ON_CLICK_ORDER_CELL;
+            if (e.button==2) eventID=JSCHART_EVENT_ID.ON_RCLICK_ORDER_CELL;
+
+            this.SendClickEvent(eventID, { Data:cell, X:x, Y:y, e:e, Inside:insidePoint, UIElement:uiElement });
+
+            return { Type:cellInfo.Type, Redraw:bRedraw, Data:cell };
+        }
+
+        cell=this.PtInResetButton(x,y);
+        if (cell)
+        {
+            var cellInfo=cell.CellInfo;
+            
+            return { Type:cellInfo.Type, Redraw:true, Data:cell };
+        }
+
+        return null;
+    }
+
+    OnDblClick(x,y,e)
+    {
+        if (!this.Data) return false;
+
+        var pixelTatio = GetDevicePixelRatio();
+        var insidePoint={X:x/pixelTatio, Y:y/pixelTatio};
+        var uiElement;
+        if (this.UIElement) uiElement={Left:this.UIElement.getBoundingClientRect().left, Top:this.UIElement.getBoundingClientRect().top};
+        else uiElement={Left:null, Top:null};
+
+        var cell=this.PtInCell(x,y);
+        if (cell)
+        {
+            this.SendClickEvent(JSCHART_EVENT_ID.ON_DBCLICK_ORDER_ROW, { Data:cell, X:x, Y:y, e:e, Inside:insidePoint, UIElement:uiElement } );
+            return true;
+        }
+
+        return false;
+    }
+
+    PtInCell(x,y)
+    {
+        if (!this.Data) return null;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.Data.Data)) return null;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.AryCellRect)) return null;
+
+        for(var i=0;i<this.AryCellRect.length;++i)
+        {
+            var item=this.AryCellRect[i];
+            var rtRow=item.Rect;
+            if (x>=rtRow.Left && x<=rtRow.Right && y>=rtRow.Top && y<=rtRow.Bottom)
+            {
+                var data={ Rect:rtRow, CellInfo:item.CellInfo, Data:item.Data, Price:item.Price };
+                return data;
+            }
+        }
+
+        return null;
+    }
+
+    PtInResetButton(x,y)
+    {
+        if (!this.IsShowFooter) return null;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.AryFooterRect)) return null;
+
+        for(var i=0;i<this.AryFooterRect.length;++i)
+        {
+            var item=this.AryFooterRect[i];
+            var rt=item.Rect;
+            if (x>=rt.Left && x<=rt.Right && y>=rt.Top && y<=rt.Bottom)
+            {
+                return { Rect:rt, CellInfo:item.CellInfo, Data:item.Data };
+            }
+        }
+
+        return null;
+    }
+
+    PtInCenter(x,y)
+    {
+        if (!this.RectCenter) return null;
+
+        if (x>=this.RectCenter.Left && x<=this.RectCenter.Right && y>=this.RectCenter.Top && y<=this.RectCenter.Bottom)
+        {
+            return { Rect:this.RectCenter };
+        }
+
+        return null;
+    }
+
+    SendClickEvent(id, data)
+    {
+        var event=this.GetEventCallback(id);
+        if (event && event.Callback)
+        {
+            event.Callback(event,data,this);
+        }
+    }
+
+    IsReserveString(value)
+    {
+        var ARARY_TYPE=
+        [
+            ORDER_COLUMN_ID.RESERVE_STRING1_ID,ORDER_COLUMN_ID.RESERVE_STRING2_ID,ORDER_COLUMN_ID.RESERVE_STRING3_ID,ORDER_COLUMN_ID.RESERVE_STRING4_ID,
+            ORDER_COLUMN_ID.RESERVE_STRING5_ID,ORDER_COLUMN_ID.RESERVE_STRING6_ID,ORDER_COLUMN_ID.RESERVE_STRING7_ID,ORDER_COLUMN_ID.RESERVE_STRING8_ID,
+            ORDER_COLUMN_ID.RESERVE_STRING9_ID,ORDER_COLUMN_ID.RESERVE_STRING10_ID
+        ];
+
+        return ARARY_TYPE.includes(value);
+    }
+
+    IsReserveNumber(value)
+    {
+        var ARARY_TYPE=
+        [
+            ORDER_COLUMN_ID.RESERVE_NUMBER1_ID,ORDER_COLUMN_ID.RESERVE_NUMBER2_ID,ORDER_COLUMN_ID.RESERVE_NUMBER3_ID,
+            ORDER_COLUMN_ID.RESERVE_NUMBER4_ID,ORDER_COLUMN_ID.RESERVE_NUMBER5_ID,ORDER_COLUMN_ID.RESERVE_NUMBER6_ID,ORDER_COLUMN_ID.RESERVE_NUMBER7_ID,
+            ORDER_COLUMN_ID.RESERVE_NUMBER8_ID,ORDER_COLUMN_ID.RESERVE_NUMBER9_ID,ORDER_COLUMN_ID.RESERVE_NUMBER10_ID
+        ];
+
+        return ARARY_TYPE.includes(value);
+    }
+
+    OnMouseOn(x,y,e)
+    {
+        if (!this.Data) return null;
+
+        var pixelTatio = GetDevicePixelRatio();
+        var insidePoint={X:x/pixelTatio, Y:y/pixelTatio};
+        var uiElement;
+        if (this.UIElement) uiElement={Left:this.UIElement.getBoundingClientRect().left, Top:this.UIElement.getBoundingClientRect().top};
+        else uiElement={Left:null, Top:null};
+
+        var bDraw=false;
+        var cell=this.PtInCell(x,y);
+        if (cell)
+        {
+            var cellInfo=cell.CellInfo;
+            var selData=this.MoveOnData.Data;
+            if (selData && selData.ColIndex==cellInfo.ColIndex && selData.Price==cell.Price && selData.Type==cellInfo.Type)
+            {
+                bDraw=false;
+            }
+            else
+            {
+                this.MoveOnData.Data={ ColIndex:cellInfo.ColIndex, Price:cell.Price, Type:cellInfo.Type };
+                bDraw=true;
+            }
+            return { Redraw:bDraw, Cell:cell }
+        }
+
+        var cell=this.PtInResetButton(x,y);
+        if (cell)
+        {
+            var cellInfo=cell.CellInfo;
+            var selData=this.MoveOnData.Data;
+
+            if (selData && selData.Type==cellInfo.Type)
+            {
+                bDraw=false;
+            }
+            else
+            {
+                this.MoveOnData.Data={ ColIndex:null, Price:null, Type:cellInfo.Type };
+                bDraw=true;
+            }
+            return { Redraw:bDraw, Cell:cell }
+        }
+
+        if (this.MoveOnData.Data)
+        {
+            this.MoveOnData.Data=null;
+            bDraw=true;
+        }
+
+        return { Redraw:bDraw, Cell:null }
+    }
+
+    GetTooltipData(x,y)
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.TooltipRect)) return null;
+
+        for(var i=0;i<this.TooltipRect.length;++i)
+        {
+            var item=this.TooltipRect[i];
+            var rt=item.Rect;
+            if (!rt) continue;
+
+            if (x>=rt.Left && x<=rt.Right && y>=rt.Top && y<=rt.Bottom)
+            {
+                return { Rect:item.Rect, Data:item.Data, Column:item.Column, Index:item.Index, Type:item.Type, Data:item.Data };
+            }
+        }
+
+        return null;
+    }
+}
+
+
+
+
+/*
+   Copyright (c) 2018 jones
+ 
+    http://www.apache.org/licenses/LICENSE-2.0
+
+   开源项目 https://github.com/jones2000/HQChart
+ 
+   jones_2000@163.com
+
+   封装日历控件 (H5版本)
+   使用新的class语法
+*/
+
+class JSCalendarChart
+{
+    DivElement=null;
+    JSChartContainer=null;              //表格控件
+    ResizeListener=null;                //大小变动监听
+    CanvasElement=null;
+
+    constructor(divElement)
+    {
+        this.DivElement=divElement;
+
+        //h5 canvas
+        this.CanvasElement=document.createElement("canvas");
+        this.CanvasElement.className='jsorderlist-drawing';
+        this.CanvasElement.id=Guid();
+        this.CanvasElement.setAttribute("tabindex",0);
+        if (this.CanvasElement.style) this.CanvasElement.style.outline='none';
+        if(divElement.hasChildNodes())
+        {
+            JSConsole.Chart.Log("[JSCalendarChart::JSOrderChart] divElement hasChildNodes", divElement.childNodes);
+        }
+        divElement.appendChild(this.CanvasElement);
+    }
+
+    OnSize()
+    {
+        //画布大小通过div获取
+        var height=this.DivElement.offsetHeight;
+        var width=this.DivElement.offsetWidth;
+        if (this.DivElement.style.height && this.DivElement.style.width)
+        {
+            if (this.DivElement.style.height.includes("px"))
+                height=parseInt(this.DivElement.style.height.replace("px",""));
+            if (this.DivElement.style.width.includes("px"))
+                width=parseInt(this.DivElement.style.width.replace("px",""));
+        }
+        
+        this.CanvasElement.height=height;
+        this.CanvasElement.width=width;
+        this.CanvasElement.style.width=this.CanvasElement.width+'px';
+        this.CanvasElement.style.height=this.CanvasElement.height+'px';
+
+        var pixelTatio = GetDevicePixelRatio(); //获取设备的分辨率
+        this.CanvasElement.height*=pixelTatio;
+        this.CanvasElement.width*=pixelTatio;
+
+        JSConsole.Chart.Log(`[JSCalendarChart::OnSize] devicePixelRatio=${window.devicePixelRatio}, height=${this.CanvasElement.height}, width=${this.CanvasElement.width}`);
+
+        if (this.JSChartContainer && this.JSChartContainer.OnSize)
+        {
+            this.JSChartContainer.OnSize();
+        } 
+    }
+
+    SetOption(option)
+    {
+        var chart=this.CreateJSCalendarChartContainer(option);
+
+        if (!chart) return false;
+
+        if (option.OnCreatedCallback) option.OnCreatedCallback(chart);
+
+        this.JSChartContainer=chart;
+        this.DivElement.JSChart=this;   //div中保存一份
+
+        //注册事件
+        if (IFrameSplitOperator.IsNonEmptyArray(option.EventCallback))
+        {
+            for(var i=0;i<option.EventCallback.length;++i)
+            {
+                var item=option.EventCallback[i];
+                chart.AddEventCallback(item);
+            }
+        }
+
+        if (option.EnableResize==true) this.CreateResizeListener();
+
+        //if (option.FloatTooltip && option.FloatTooltip.Enable) chart.InitalFloatTooltip(option.FloatTooltip);   //提示信息
+
+        chart.GotoToday();
+        chart.Draw();
+    }
+
+    CreateResizeListener()
+    {
+        this.ResizeListener = new ResizeObserver((entries)=>{ this.OnDivResize(entries); });
+        this.ResizeListener.observe(this.DivElement);
+    }
+
+    OnDivResize=function(entries)
+    {
+        JSConsole.Chart.Log("[JSCalendarChart::OnDivResize] entries=", entries);
+        this.OnSize();
+    }
+
+    CreateJSCalendarChartContainer(option)
+    {
+        var chart=new JSCalendarChartContainer(this.CanvasElement);
+        chart.Create(option);
+
+        if (option.NetworkFilter) chart.NetworkFilter=option.NetworkFilter;
+
+        this.SetChartBorder(chart, option);
+
+        //是否自动更新
+        if (option.IsAutoUpdate!=null) chart.IsAutoUpdate=option.IsAutoUpdate;
+        if (option.AutoUpdateFrequency>0) chart.AutoUpdateFrequency=option.AutoUpdateFrequency;
+
+        var calendarChart=chart.GetCalendarChart();
+
+        //注册事件
+        if (option.EventCallback)
+        {
+            for(var i=0;i<option.EventCallback.length;++i)
+            {
+                var item=option.EventCallback[i];
+                chart.AddEventCallback(item);
+            }
+        }
+
+        return chart;
+    }
+
+    SetChartBorder(chart, option)
+    {
+        if (!option.Border) return;
+
+        var item=option.Border;
+        if (IFrameSplitOperator.IsNumber(option.Border.Left)) chart.Frame.ChartBorder.Left=option.Border.Left;
+        if (IFrameSplitOperator.IsNumber(option.Border.Right)) chart.Frame.ChartBorder.Right=option.Border.Right;
+        if (IFrameSplitOperator.IsNumber(option.Border.Top)) chart.Frame.ChartBorder.Top=option.Border.Top;
+        if (IFrameSplitOperator.IsNumber(option.Border.Bottom)) chart.Frame.ChartBorder.Bottom=option.Border.Bottom;
+
+        var pixelTatio = GetDevicePixelRatio(); //获取设备的分辨率
+        chart.Frame.ChartBorder.Left*=pixelTatio;
+        chart.Frame.ChartBorder.Right*=pixelTatio;
+        chart.Frame.ChartBorder.Top*=pixelTatio;
+        chart.Frame.ChartBorder.Bottom*=pixelTatio;
+    }
+
+    //事件回调
+    AddEventCallback(obj)
+    {
+        if(this.JSChartContainer && typeof(this.JSChartContainer.AddEventCallback)=='function')
+        {
+            JSConsole.Chart.Log('[JSCalendarChart:AddEventCallback] obj=', obj);
+            this.JSChartContainer.AddEventCallback(obj);
+        }
+    }
+
+    //重新加载配置
+    ReloadResource(option)
+    {
+        if(this.JSChartContainer && typeof(this.JSChartContainer.ReloadResource)=='function')
+        {
+            JSConsole.Chart.Log('[JSCalendarChart:ReloadResource] ');
+            this.JSChartContainer.ReloadResource(option);
+        }
+    }
+
+    ChartDestroy()
+    {
+        if (this.JSChartContainer && typeof (this.JSChartContainer.ChartDestroy) == 'function') 
+        {
+            this.JSChartContainer.ChartDestroy();
+        }
+    }
+
+    SetMarkData(aryData, opiton)
+    {
+        if (this.JSChartContainer && typeof (this.JSChartContainer.SetMarkData) == 'function') 
+        {
+            this.JSChartContainer.SetMarkData(aryData, opiton);
+        }
+    }
+
+
+    //初始化 静态方法
+    static Init(divElement)
+    {
+        var jsChartControl=new JSCalendarChart(divElement);
+        jsChartControl.OnSize();
+
+        return jsChartControl;
+    }
+}
+
+class JSCalendarChartContainer
+{
+    ClassName='JSCalendarChartContainer';
+    Frame;                                     //框架画法
+    ChartPaint=[];                             //图形画法
+    Canvas=null;         //画布
+
+    NetworkFilter=null;                                                     //数据回调接口
+    Data=
+    { 
+        Current:{ Year:null, Month:null,},  //标题栏显示年和月份
+        Days:[ ], // 日期 { Text:, Date:, Week:1, Type: 0 当前月 -1 上个月 1=下个月 }
+        Months:[], //月份 { Text:"1月", Date:20260100, Month:1 }
+        MapDayMarks:new Map(),   //日期标记 key=date vallue={ Date:, Type, }
+    };                                        
+    
+    //事件回调
+    MapEvent=new Map();   //通知外部调用 key:JSCHART_EVENT_ID value:{Callback:回调,}
+
+    AutoUpdateTimer=null;
+    AutoUpdateFrequency=15000; //更新频率
+
+    FloatTooltip=null;          //提示浮框
+    
+    UIElement=null;
+    LastPoint={ X:null, Y:null };     //鼠标位置
+
+    //MouseOnStatus:{ RowIndex:行, ColumnIndex:列} 
+    LastMouseStatus={ MoveStatus:null, TooltipStatus:null, MouseOnStatus:null };
+
+    //日期限制
+    DateLimit={ End:{ Enable:false, Date:null }, Start:{ Enable:false, Date:null } };
+
+    IsDestroy=false;        //是否已经销毁了
+
+    constructor(uielement)
+    {
+        this.Canvas=uielement.getContext("2d");         //画布
+        this.UIElement=uielement;
+    }
+
+    ChartDestroy()    //销毁
+    {
+        this.IsDestroy=true;
+        this.StopAutoUpdate();
+
+        this.DestroyFloatTooltip();
+    }
+
+    HideFloatTooltip()
+    {
+        if (!this.FloatTooltip) return;
+
+        this.FloatTooltip.Hide();
+    }
+
+    DestroyFloatTooltip()
+    {
+        if (!this.FloatTooltip) return;
+
+        this.FloatTooltip.Destroy();
+        this.FloatTooltip=null;
+    }
+
+    InitalFloatTooltip(option)
+    {
+        if (this.FloatTooltip) return;
+
+        this.FloatTooltip=new JSFloatTooltip();
+        this.FloatTooltip.Inital(this, option);
+        this.FloatTooltip.Create();
+    }
+
+    DrawFloatTooltip(point,toolTip)
+    {
+        if (!this.FloatTooltip) return;
+
+        this.UpdateFloatTooltip(point, toolTip)
+    }
+
+    HideAllTooltip()
+    {
+        this.HideFloatTooltip();
+    }
+
+    //设置事件回调
+    //{event:事件id, callback:回调函数}
+    AddEventCallback(object)
+    {
+        if (!object || !object.event || !object.callback) return;
+
+        var data={Callback:object.callback, Source:object};
+        this.MapEvent.set(object.event,data);
+    }
+
+    //创建
+    //windowCount 窗口个数
+    Create(option)
+    {
+        this.UIElement.JSChartContainer=this;
+
+        //创建框架
+        this.Frame=new JSCalendarFrame();
+        this.Frame.ChartBorder=new ChartBorder();
+        this.Frame.ChartBorder.UIElement=this.UIElement;
+        this.Frame.ChartBorder.Top=30;
+        this.Frame.ChartBorder.Left=5;
+        this.Frame.ChartBorder.Bottom=20;
+        this.Frame.Canvas=this.Canvas;
+
+        //创建表格
+        var chart=new ChartCalendar();
+        chart.Frame=this.Frame;
+        chart.ChartBorder=this.Frame.ChartBorder;
+        chart.Canvas=this.Canvas;
+        chart.UIElement=this.UIElement;
+        chart.GetEventCallback=(id)=> { return this.GetEventCallback(id); }
+        chart.Data=this.Data;
+        chart.DateLimit=this.DateLimit;
+        chart.SetOption(option);
+        this.ChartPaint[0]=chart;
+
+        if (option)
+        {
+            if (IFrameSplitOperator.IsNumber(option.BorderLine)) this.Frame.BorderLine=option.BorderLine;   //边框
+            if (option.GotoBasePage)
+            {
+                var item=option.GotoBasePage;
+                if (IFrameSplitOperator.IsNumber(item.Frequency)) this.GotoBasePageConfig.Frequency=item.Frequency;
+                if (IFrameSplitOperator.IsBool(item.Enable)) this.GotoBasePageConfig.Enable=item.Enable;
+            }
+
+            if (option.DateLimit)
+            {
+                var item=option.DateLimit;
+                if (item.End)
+                {
+                    var subItem=item.End;
+                    if (IFrameSplitOperator.IsBool(subItem.Enable)) this.DateLimit.End.Enable=subItem.Enable;
+                    if (subItem.Date===null || IFrameSplitOperator.IsNumber(subItem.Date)) this.DateLimit.End.Date=subItem.Date;
+                }
+                if (item.Start)
+                {
+                    var subItem=item.Start;
+                    if (IFrameSplitOperator.IsBool(subItem.Enable)) this.DateLimit.End.Enable=subItem.Enable;
+                    if (subItem.Date===null || IFrameSplitOperator.IsNumber(subItem.Date)) this.DateLimit.End.Date=subItem.Date;
+                }
+            }
+        }
+
+        var bRegisterKeydown=true;
+        var bRegisterWheel=true;
+
+        if (option)
+        {
+            if (option.KeyDown===false) 
+            {
+                bRegisterKeydown=false;
+                JSConsole.Chart.Log('[JSOrderChartContainer::Create] not register keydown event.');
+            }
+
+            if (option.Wheel===false) 
+            {
+                bRegisterWheel=false;
+                JSConsole.Chart.Log('[JSOrderChartContainer::Create] not register wheel event.');
+            }
+
+            if (IFrameSplitOperator.IsBool(option.EnableSelected)) chart.SelectedData.Enable=option.EnableSelected;
+        }
+
+        //if (bRegisterKeydown) this.UIElement.addEventListener("keydown", (e)=>{ this.OnKeyDown(e); }, true);            //键盘消息
+        if (bRegisterWheel) this.UIElement.addEventListener("wheel", (e)=>{ this.OnWheel(e); }, true);                  //上下滚动消息
+
+        
+        this.UIElement.onmousedown=(e)=> { this.UIOnMouseDown(e); }
+        //this.UIElement.ondblclick=(e)=>{ this.UIOnDblClick(e); }
+        //this.UIElement.oncontextmenu=(e)=> { this.UIOnContextMenu(e); }
+        this.UIElement.onmousemove=(e)=>{ this.UIOnMouseMove(e);}
+        this.UIElement.onmouseout=(e)=>{ this.UIOnMounseOut(e); }
+        this.UIElement.onmouseleave=(e)=>{ this.UIOnMouseleave(e); }
+        
+    }
+
+    UIOnMouseDown(e)
+    {
+        var pixelTatio = GetDevicePixelRatio();
+        var x = (e.clientX-this.UIElement.getBoundingClientRect().left)*pixelTatio;
+        var y = (e.clientY-this.UIElement.getBoundingClientRect().top)*pixelTatio;
+
+        var chart=this.GetCalendarChart();
+        if (!chart) return false;
+        
+        var clickData=chart.OnMouseDown(x,y,e);
+        if (!clickData) return;
+
+        if (clickData.Type===JSCHART_CALENDAR_BUTTON_ID.YEAR_UP_ARROW_ID) 
+        {
+            this.GotoPreviousYear({ Draw:true }); 
+        }
+        else if (clickData.Type===JSCHART_CALENDAR_BUTTON_ID.YEAR_DOWN_ARROW_ID)
+        {
+            this.GotoNextYear({ Draw:true });
+        }
+        else if (clickData.Type===JSCHART_CALENDAR_BUTTON_ID.MONTH_UP_ARROW_ID) 
+        {
+            this.GotoPreviousMonth({ Draw:true }); 
+        }
+        else if (clickData.Type===JSCHART_CALENDAR_BUTTON_ID.MONTH_DOWN_ARROW_ID) 
+        {
+            this.GotoNextMonth({ Draw:true });
+        }
+        else if (clickData.Type===JSCHART_CALENDAR_BUTTON_ID.MONTH_TITLE_ID)
+        {
+            chart.ChangeType(1);
+            var year=this.Data.Current.Year;
+            this.GotoMulitMonth(year,1, {Draw:true});
+        }
+        else if (clickData.Type===JSCHART_CALENDAR_BUTTON_ID.MONTH_CELL_ID)
+        {
+            chart.ChangeType(0);
+            var date=clickData.Data.Date;
+            var year=parseInt(date/10000);
+            var month=parseInt(date/100)%100;
+            this.GotoMonth(year, month, { Draw:true });
+        }
+        else if (clickData.Type==JSCHART_CALENDAR_BUTTON_ID.DAY_CELL_ID)
+        {
+            var eventID=JSCHART_EVENT_ID.ON_CLICK_CALENDAR_DAY_CELL;
+            if (e && e.button==2) eventID=JSCHART_EVENT_ID.ON_RCLICK_CALENDAR_DAY_CELL;
+
+            var sendData={ Data:clickData.Data, X:x, Y:y, e:e, PreventDefault:false }
+            this.SendClickEvent(eventID, sendData);
+            if (sendData.PreventDefault) return;
+
+            chart.SetSelectedDay([{Date:clickData.Data.Date}]);
+
+            this.Draw();
+        }
+
+    }
+
+    GetEventCallback(id)  //获取事件回调
+    {
+        if (!this.MapEvent.has(id)) return null;
+        var item=this.MapEvent.get(id);
+        return item;
+    }
+
+    SendClickEvent(id, data)
+    {
+        var event=this.GetEventCallback(id);
+        if (event && event.Callback)
+        {
+            event.Callback(event,data,this);
+        }
+    }
+
+    UIOnMouseMove(e)
+    {
+        var pixelTatio = GetDevicePixelRatio();
+        var x = (e.clientX-this.UIElement.getBoundingClientRect().left)*pixelTatio;
+        var y = (e.clientY-this.UIElement.getBoundingClientRect().top)*pixelTatio;
+        
+        var oldMouseOnStatus=this.LastMouseStatus.MouseOnStatus;
+        this.LastMouseStatus.OnMouseMove=null;
+
+        var bDrawTooltip=false;
+        if (this.LastMouseStatus.TooltipStatus) bDrawTooltip=true;
+        this.LastMouseStatus.TooltipStatus=null;
+        var chartTooltipData=null;
+        this.LastMouseStatus.OnMouseMove={ X:x, Y:y };
+        var mouseStatus={ Cursor:"default", Name:"Default"};;   //鼠标状态
+        
+        var chart=this.GetCalendarChart();
+        var bDraw=false;
+        var cell=null;
+        if (chart)
+        {
+            var data=chart.OnMouseOn(x, y, e);  //单元格提示信息
+            if (data)
+            {
+                if (data.Redraw===true) bDraw=data.Redraw;
+                if (data.Cell)
+                {
+                    cell=data.Cell;
+                    bDrawTooltip=true;
+                }
+                //this.LastMouseStatus.TooltipStatus={ X:x, Y:y, Data:tooltipData, ClientX:e.clientX, ClientY:e.clientY };
+            }
+        }
+
+        if (bDraw) this.Draw();
+
+        //this.SendMouseOnEvent({ Data:cell, X:x, Y:y, FuncName:"UIOnMouseMove" });
+
+        if (this.LastMouseStatus.TooltipStatus) 
+        {
+            var xTooltip = e.clientX-this.UIElement.getBoundingClientRect().left;
+            var yTooltip = e.clientY-this.UIElement.getBoundingClientRect().top;
+            //this.DrawFloatTooltip({X:xTooltip, Y:yTooltip, YMove:20/pixelTatio},this.LastMouseStatus.TooltipStatus.Data);
+        }
+        else
+        {
+            this.HideFloatTooltip();
+        }
+    }
+
+    UIOnMouseleave(e)
+    {
+        this.ClearMoveOnStatus("UIOnMouseleave");
+
+        this.HideAllTooltip();
+    }
+
+    UIOnMounseOut(e)
+    {
+        this.ClearMoveOnStatus("UIOnMouseleave");
+
+        this.HideAllTooltip();
+    }
+
+    ClearMoveOnStatus(funcName)
+    {
+        var chart=this.GetCalendarChart();
+        if (!chart) return;
+
+        if (!chart.MoveOnData.Data) return;
+        
+        chart.MoveOnData.Data=null;
+        this.Draw();
+    }
+
+    OnWheel(e)    //滚轴
+    {
+        JSConsole.Chart.Log('[JSCalendarChartContainer::OnWheel]',e);
+        if (!this.Data) return;
+
+        var x = e.clientX-this.UIElement.getBoundingClientRect().left;
+        var y = e.clientY-this.UIElement.getBoundingClientRect().top;
+
+        var isInClient=false;
+        this.Canvas.beginPath();
+        this.Canvas.rect(this.Frame.ChartBorder.GetLeft(),this.Frame.ChartBorder.GetTop(),this.Frame.ChartBorder.GetWidth(),this.Frame.ChartBorder.GetHeight());
+        isInClient=this.Canvas.isPointInPath(x,y);
+        if (!isInClient) return;
+
+        var chart=this.GetCalendarChart();
+        if (!chart) return;
+        
+        var wheelValue=e.wheelDelta;
+        if (!IFrameSplitOperator.IsObjectExist(e.wheelDelta))
+            wheelValue=e.deltaY* -0.01;
+
+        var option={ };
+        
+        var pageType=0;
+        var bDraw=false;
+        if (wheelValue<0)   //下
+        {
+            this.HideAllTooltip();
+            if (chart.Type===1)
+            {
+                if (this.MoveNextMulitMonth(option)) bDraw=true;
+            }
+            else
+            {
+                if (this.MoveNextWeek(option)) bDraw=true;
+            }
+        }
+        else if (wheelValue>0)  //上
+        {
+            this.HideAllTooltip();
+            if (chart.Type===1)
+            {
+                if (this.MovePreviousMulitMonth(option)) bDraw=true;
+            }
+            else
+            {
+                if (this.MovePreviousWeek(option)) bDraw=true;
+            }
+        }
+
+        if (bDraw) this.Draw();
+
+        if(e.preventDefault) e.preventDefault();
+        else e.returnValue = false;
+    }
+
+    MoveNextWeek(option)
+    {
+        var chart=this.GetCalendarChart();
+        if (!chart) return;
+        var range=chart.GetDateLimitRange();
+        var end=range.End;
+        var item=this.Data.Days[14];
+        if (item.Date>=end) return false;
+
+        var aryDay=[];
+        var endDate=null;
+        for(var i=7; i<this.Data.Days.length;++i)
+        {
+            var item=this.Data.Days[i];
+            aryDay.push(item);
+            endDate=item.Date;
+        }
+
+        var year=parseInt(endDate/10000);
+        var month=parseInt(endDate/100)%100;
+        var day=endDate%100;
+
+        var curDate=new Date(year,month-1, day);
+
+        for(var i=0; i<7; ++i)
+        {
+            curDate.setDate(curDate.getDate() + 1);
+            var date=curDate.getFullYear()*10000+(curDate.getMonth()+1)*100+curDate.getDate();
+            var dayItem={ Day: curDate.getDate(), Week:this.GetWeekDayNum(curDate), Date:date, Type:-1 };
+            dayItem.Text=`${dayItem.Day}`
+            aryDay.push(dayItem);
+        }
+
+        this.Data.Days=aryDay;
+        this.CalculateCurrentMonth();
+
+        return true;
+    }
+
+    MovePreviousWeek(option)
+    {
+        var aryDay=this.Data.Days.slice();
+        var startDate=aryDay[0].Date;
+        
+        var year=parseInt(startDate/10000);
+        var month=parseInt(startDate/100)%100;
+        var day=startDate%100;
+
+        var curDate=new Date(year,month-1, day);
+        for(var i=0; i<7; ++i)
+        {
+            curDate.setDate(curDate.getDate() - 1);
+            var date=curDate.getFullYear()*10000+(curDate.getMonth()+1)*100+curDate.getDate();
+            var dayItem={ Day: curDate.getDate(), Week:this.GetWeekDayNum(curDate), Date:date, Type:-1 };
+            dayItem.Text=`${dayItem.Day}`
+            aryDay.unshift(dayItem);
+        }
+
+        if (aryDay.length>42) aryDay.length=42;
+
+        this.Data.Days=aryDay;
+        this.CalculateCurrentMonth();
+
+        return true;
+    }
+
+    CalculateCurrentMonth()
+    {
+        var mapMonth=new Map();
+        for(var i=0; i<this.Data.Days.length;++i)
+        {
+            var item=this.Data.Days[i];
+            var value=parseInt(item.Date/100);
+            if (mapMonth.has(value))
+            {
+                mapMonth.get(value).Count++;
+            }
+            else
+            {
+                mapMonth.set(value, { Month: value, Count:1 });
+            }
+        }
+
+        var maxItem=null;
+        for (var mapItem of mapMonth) 
+        {
+            // 首次赋值 或 当前值更大则替换
+            if (!maxItem || mapItem[1].Count > maxItem.Count) 
+                maxItem=mapItem[1];
+        }
+
+        for(var i=0; i<this.Data.Days.length;++i)
+        {
+            var item=this.Data.Days[i];
+            var value=parseInt(item.Date/100);
+            if (value>maxItem.Month) item.Type=1;
+            else if (value<maxItem.Month) item.Type=-1;
+            else item.Type=0;
+        }
+
+        this.Data.Current.Year=parseInt(maxItem.Month/100);
+        this.Data.Current.Month=maxItem.Month%100;
+    }
+
+
+    GetCalendarChart()
+    {
+        return this.ChartPaint[0];
+    }
+
+    Draw()
+    {
+        if (this.UIElement.width<=0 || this.UIElement.height<=0) return; 
+
+        this.Canvas.clearRect(0,0,this.UIElement.width,this.UIElement.height);
+        var pixelTatio = GetDevicePixelRatio(); //获取设备的分辨率
+        this.Canvas.lineWidth=pixelTatio;       //手机端需要根据分辨率比调整线段宽度
+
+        this.Frame.Draw();
+        this.Frame.DrawLogo();
+       
+        //框架内图形
+        for(var i=0;i<this.ChartPaint.length;++i)
+        {
+            var item=this.ChartPaint[i];
+            if (item.IsDrawFirst)
+                item.Draw();
+        }
+
+        for(var i=0; i<this.ChartPaint.length; ++i)
+        {
+            var item=this.ChartPaint[i];
+            if (!item.IsDrawFirst)
+                item.Draw();
+        }
+    }
+
+    OnSize()
+    {
+        if (!this.Frame) return;
+
+        this.SetSizeChange(true);
+
+        this.Draw();
+    }
+
+    SetSizeChange(bChanged)
+    {
+        var chart=this.GetCalendarChart();
+        if (chart) chart.SizeChange=bChanged;
+    }
+
+    GetWeekDayNum(date)
+    {
+        const d = date.getDay();
+        return d === 0 ? 7 : d;
+    };
+
+    GetDays(year, month)
+    {
+        // 当月第一天
+        const firstDate = new Date(year, month - 1, 1);
+        // 当月最后一天
+        const lastDate = new Date(year, month, 0);
+        const dayCount = lastDate.getDate();
+
+        // getDay：0周日 1周一 ... 6周六
+        // 转换规则：周一=0，周日=6
+        let firstDayIndex = firstDate.getDay();
+        firstDayIndex = firstDayIndex === 0 ? 6 : firstDayIndex - 1;
+
+        // ========== 1、前置填充上个月日期 ==========
+        const aryPreDay=[];
+        // 上月最后一天
+        const prevLastDate = new Date(year, month - 1, 0);
+        for (var i = firstDayIndex; i >= 0; i--) 
+        {
+            var curDate = new Date(prevLastDate);
+            curDate.setDate(prevLastDate.getDate() - i);
+            var date=curDate.getFullYear()*10000+(curDate.getMonth()+1)*100+curDate.getDate();
+            aryPreDay.push({ Day: curDate.getDate(), Week:this.GetWeekDayNum(curDate), Date:date, Type:-1 });
+        }
+
+        // ========== 2、填充当月全部日期 ==========
+        const aryDays = [];
+        for (var d = 1; d <= dayCount; d++) 
+        {
+            var curDate = new Date(year, month - 1, d);
+            var date=curDate.getFullYear()*10000+(curDate.getMonth()+1)*100+curDate.getDate();
+            aryDays.push({ Day: curDate.getDate(), Week:this.GetWeekDayNum(curDate), Date:date, Type:0 });
+        }
+
+        // 合并前置 + 当月
+        var allDays = [...aryPreDay, ...aryDays];
+
+        // ========== 3、尾部填充下个月日期，凑满7天整行 ==========
+        var fillCount = 6*7-allDays.length;
+        if (fillCount>0) 
+        {
+            // 下月第一天
+            let nextDate = new Date(year, month, 1);
+            for (var i = 1; i <= fillCount; i++) 
+            {
+                var curDate = new Date(nextDate);
+                curDate.setDate(nextDate.getDate() + i - 1);
+                var date=curDate.getFullYear()*10000+(curDate.getMonth()+1)*100+curDate.getDate();
+                allDays.push({ Day: curDate.getDate(), Week:this.GetWeekDayNum(curDate),  Date:date, Type:1 });
+            }
+        }
+
+        return allDays;
+    }
+
+    GetMonths(year, month)
+    {
+        const curDate = new Date(year, month - 1, 1);
+
+        var aryMonth=[];
+        for(var i=0;i<16;++i)
+        {
+            var month=curDate.getMonth()+1;
+            var date=curDate.getFullYear()*10000+(curDate.getMonth()+1)*100;
+
+            aryMonth.push({ Month:curDate.getMonth()+1, Date:date })
+            curDate.setMonth(curDate.getMonth()+1);
+        }
+
+        return aryMonth;
+    }
+
+    GotoToday(option)
+    {
+        var chart=this.GetCalendarChart();
+        if (!chart) return;
+
+        var today=new Date();
+        var year=today.getFullYear();
+        var month=today.getMonth()+1;
+
+        if (chart.Type===1) this.GotoMulitMonth(year, 1, option);
+        else this.GotoMonth(year, month, option);
+    }
+
+    GotoMonth(year, month, option)
+    {
+        var aryDay=this.GetDays(year, month);
+
+        this.Data.Days=[];
+        for(var i=0;i<aryDay.length;++i)
+        {
+            var item=aryDay[i];
+            var dayItem={ Date:item.Date, Type:item.Type, Week:item.Week, Day:item.Day };
+            dayItem.Text=`${dayItem.Day}`
+            this.Data.Days.push(dayItem);
+        }
+
+        this.Data.Current.Year=year;
+        this.Data.Current.Month=month;
+
+        if (option)
+        {
+            if (option.Draw===true) this.Draw();
+        }
+    }
+
+    GotoNextMonth(option)
+    {
+        var curDate=new Date(this.Data.Current.Year,this.Data.Current.Month-1, 1);
+        curDate.setMonth(curDate.getMonth()+1);
+
+        var year=curDate.getFullYear();
+        var month=curDate.getMonth()+1;
+
+        var chart=this.GetCalendarChart();
+        if (!chart) return;
+        var range=chart.GetDateLimitRange();
+        var end=parseInt(range.End/100);
+        if (year*100+month>end) return false;
+
+        this.GotoMonth(year, month, option);
+    }
+
+    GotoPreviousMonth(option)
+    {
+        var curDate=new Date(this.Data.Current.Year,this.Data.Current.Month-1, 1);
+        curDate.setMonth(curDate.getMonth()-1);
+
+        var year=curDate.getFullYear();
+        var month=curDate.getMonth()+1;
+
+        this.GotoMonth(year, month, option);
+    }
+
+
+
+    GotoMulitMonth(year, month, option)
+    {
+        var aryMonth=this.GetMonths(year, month);
+
+        this.Data.Months=[];
+        for(var i=0;i<aryMonth.length;++i)
+        {
+            var item=aryMonth[i];
+            var dayItem={ Date:item.Date, Month:item.Month };
+            dayItem.Text=`${dayItem.Month}月`;
+            this.Data.Months.push(dayItem);
+        }
+
+        var item=this.Data.Months[9];
+        var curYear=parseInt(item.Date/10000);
+
+        for(var i=0;i<this.Data.Months.length;++i)
+        {
+            var item=this.Data.Months[i];
+            var value=parseInt(item.Date/10000);
+            if (value>curYear) item.Type=1;
+            else if (value<curYear) item.Type=-1;
+            else item.Type=0;
+        }
+
+        this.Data.Current.Year=curYear;
+        this.Data.Current.Month=null;
+
+        if (option)
+        {
+            if (option.Draw===true) this.Draw();
+        }
+    }
+
+    GotoNextYear(option)
+    {
+        var item=this.Data.Months[0];
+        var year=parseInt(item.Date/10000);
+        var month=parseInt(item.Date/100)%100;
+
+        var curDate=new Date(year,month-1, 1);
+        curDate.setFullYear(curDate.getFullYear()+1);
+
+        var year=curDate.getFullYear();
+
+        var chart=this.GetCalendarChart();
+        if (!chart) return;
+        var range=chart.GetDateLimitRange();
+        var end=parseInt(range.End/10000);
+        if (year>end) return false;
+
+        this.GotoMulitMonth(year,1,option);
+    }
+
+    GotoPreviousYear(option)
+    {
+        var item=this.Data.Months[0];
+        var year=parseInt(item.Date/10000);
+        var month=parseInt(item.Date/100)%100;
+
+        var curDate=new Date(year,month-1, 1);
+        curDate.setFullYear(curDate.getFullYear()-1);
+
+        this.GotoMulitMonth(curDate.getFullYear(),1,option);
+    }
+
+    MoveNextMulitMonth(option)
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.Data.Months)) return false;
+
+        var chart=this.GetCalendarChart();
+        if (!chart) return;
+        var range=chart.GetDateLimitRange();
+        var end=range.End;
+        var item=this.Data.Months[8];
+        if (item.Date>end) return false;
+
+
+        var item=this.Data.Months[0];
+        var year=parseInt(item.Date/10000);
+        var month=parseInt(item.Date/100)%100;
+
+        var curDate=new Date(year,month-1, 1);
+        curDate.setMonth(curDate.getMonth()+4);
+
+        this.GotoMulitMonth(curDate.getFullYear(),curDate.getMonth()+1,option);
+
+        return true;
+    }
+
+    MovePreviousMulitMonth(option)
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.Data.Months)) return false;
+
+        var item=this.Data.Months[0];
+        var year=parseInt(item.Date/10000);
+        var month=parseInt(item.Date/100)%100;
+
+        var curDate=new Date(year,month-1, 1);
+        curDate.setMonth(curDate.getMonth()-4);
+
+        this.GotoMulitMonth(curDate.getFullYear(),curDate.getMonth()+1,option);
+
+        return true;
+    }
+
+    ReloadResource(option)
+    {
+        this.Frame.ReloadResource(option);
+        
+        for(var i=0;i<this.ChartPaint.length;++i)
+        {
+            var item=this.ChartPaint[i];
+            if (item.ReloadResource) item.ReloadResource(option);
+        }
+
+        if (option && (option.Redraw || option.Draw))
+        {
+            this.SetSizeChange(true);
+            this.Draw();
+        }
+    }
+
+    ClearMarks()
+    {
+        this.Data.MapDayMarks=new Map();
+    }
+
+    //{ Date:20250101, Type:0, Color:可选, Radius:可选,  YOffset:可选 }
+    SetMarkData(aryData, option)
+    {
+        this.Data.MapDayMarks=new Map();
+        if (!IFrameSplitOperator.IsNonEmptyArray(aryData)) return;
+
+        for(var i=0;i<aryData.length;++i)
+        {
+            var item=aryData[i];
+            if (!IFrameSplitOperator.IsPlusNumber(item.Date)) continue;
+
+            this.Data.MapDayMarks.set(item.Date, item);
+        }
+
+        if (option)
+        {
+            if (option.Draw===true) this.Draw();
+        }
+    }
+}
+
+
+var JSCHART_CALENDAR_BUTTON_ID=
+{
+    MONTH_TITLE_ID:0,
+    YEAR_TITLE_ID:1,
+
+    DAY_CELL_ID:11,
+    MONTH_CELL_ID:12,
+
+    MONTH_UP_ARROW_ID:51,
+    MONTH_DOWN_ARROW_ID:52,
+
+    YEAR_UP_ARROW_ID:53,
+    YEAR_DOWN_ARROW_ID:54,
+};
+
+class JSCalendarFrame
+{
+    ChartBorder;
+    Canvas;                            //画布
+
+    //BorderColor=g_JSChartResource.DealList.BorderColor;    //边框线
+
+    LogoTextColor=g_JSChartResource.FrameLogo.TextColor;
+    LogoTextFont=g_JSChartResource.FrameLogo.Font;
+
+    ReloadResource(resource)
+    {
+        this.BorderColor=g_JSChartResource.DealList.BorderColor;    //边框线
+        this.LogoTextColor=g_JSChartResource.FrameLogo.TextColor;
+        this.LogoTextFont=g_JSChartResource.FrameLogo.Font;
+    }
+
+    Draw(option)
+    {
+        var left=ToFixedPoint(this.ChartBorder.GetLeft());
+        var top=ToFixedPoint(this.ChartBorder.GetTop());
+        var right=ToFixedPoint(this.ChartBorder.GetRight());
+        var bottom=ToFixedPoint(this.ChartBorder.GetBottom());
+        var width=right-left;
+        var height=bottom-top;
+    }
+
+    DrawLogo()
+    {
+        var text=g_JSChartResource.FrameLogo.Text;
+        if (!IFrameSplitOperator.IsString(text)) return;
+
+        this.Canvas.fillStyle=this.LogoTextColor;
+        this.Canvas.font=this.LogoTextFont;
+        this.Canvas.textAlign = 'left';
+        this.Canvas.textBaseline = 'bottom';
+       
+        var x=this.ChartBorder.GetLeft()+5;
+        var y=this.ChartBorder.GetBottom()-5;
+        this.Canvas.fillText(text,x,y); 
+    }
+}
+
+class ChartCalendar
+{
+    Canvas=null;                        //画布
+    ChartBorder=null;                   //边框信息
+    ChartFrame=null;                    //框架画法
+    Name=null;                          //名称
+    ClassName='ChartCalendar';     //类名
+    IsDrawFirst=false;
+    GetEventCallback=null;
+    Data=null;                          //数据 { Days:[ { Date:, Text: } ], Offset: }
+    SizeChange=true;
+    Type=0;                             //0=日 1=月 2=年
+
+    TitleConfig=
+    { 
+        IsShow:g_JSChartResource.Calendar.Title.IsShow, 
+        HRate:g_JSChartResource.Calendar.Title.HRate, 
+        Color:g_JSChartResource.Calendar.Title.Color,
+        BGMargin:CloneData(g_JSChartResource.Calendar.Title.BGMargin),
+        Arrow:CloneData(g_JSChartResource.Calendar.Title.Arrow),
+        MoveOn:CloneData(g_JSChartResource.Calendar.Title.MoveOn),
+        Font:CloneData(g_JSChartResource.Calendar.Title.Font),
+    } // HRate=高度占比
+
+    WeekTitleConfig=
+    { 
+        Color:g_JSChartResource.Calendar.WeekTitle.Color,
+        HRate:g_JSChartResource.Calendar.WeekTitle.HRate,  
+        Type:g_JSChartResource.Calendar.WeekTitle.Type,     //Type 0=1-7 1=1-5
+        AryText:[ "", "一", "二", "三", "四", "五", "六", "日" ],
+        Font:CloneData(g_JSChartResource.Calendar.WeekTitle.Font)
+    };     
+
+    DayConfig=
+    { 
+        Text:CloneData(g_JSChartResource.Calendar.Day.Text),
+        MoveOn:CloneData(g_JSChartResource.Calendar.Day.MoveOn),
+        Today:CloneData(g_JSChartResource.Calendar.Day.Today),
+        Font:CloneData(g_JSChartResource.Calendar.Day.Font),
+        Selected:CloneData(g_JSChartResource.Calendar.Day.Selected),
+    }
+
+    MarkDayConfig=
+    {
+        Dots:CloneData(g_JSChartResource.Calendar.MarkDay.Dots),
+    }
+
+    MonthConfig=
+    {
+        Text:CloneData(g_JSChartResource.Calendar.Month.Text),
+        MoveOn:CloneData(g_JSChartResource.Calendar.Month.MoveOn),
+        Today:CloneData(g_JSChartResource.Calendar.Month.Today),
+        Font:CloneData(g_JSChartResource.Calendar.Month.Font),
+    }
+
+    ArySelectedDay=[ ];      //选中的日期 [{ Date:20260618 } ]
+
+    //缓存
+    RectClient=null;
+    MoveOnData={ Data:null, Enable:true };                         //鼠标在上面
+    AryCellRect=[];
+
+    SetOption(option)
+    {
+        if (!option) return;
+
+        if (option.Title)
+        {
+            var item=option.Title;
+            if (IFrameSplitOperator.IsBool(item.IsShow)) this.TitleConfig.IsShow=item.IsShow;
+            if (IFrameSplitOperator.IsNumber(item.Type)) this.Type=item.Type;
+        }
+    }
+
+    ReloadResource(resource)
+    {
+        this.TitleConfig.HRate=g_JSChartResource.Calendar.Title.HRate;
+        this.TitleConfig.Color=g_JSChartResource.Calendar.Title.Color;
+        this.TitleConfig.BGMargin=CloneData(g_JSChartResource.Calendar.Title.BGMargin);
+        this.TitleConfig.Arrow=CloneData(g_JSChartResource.Calendar.Title.Arrow);
+        this.TitleConfig.MoveOn=CloneData(g_JSChartResource.Calendar.Title.MoveOn);
+        this.TitleConfig.Font=CloneData(g_JSChartResource.Calendar.Title.Font);
+        
+        this.WeekTitleConfig.Color=g_JSChartResource.Calendar.WeekTitle.Color;
+        this.WeekTitleConfig.HRate=g_JSChartResource.Calendar.WeekTitle.HRate;  
+        this.WeekTitleConfig.Type=g_JSChartResource.Calendar.WeekTitle.Type;    
+        this.WeekTitleConfig.Font=CloneData(g_JSChartResource.Calendar.WeekTitle.Font);
+         
+        this.DayConfig.Text=CloneData(g_JSChartResource.Calendar.Day.Text);
+        this.DayConfig.MoveOn=CloneData(g_JSChartResource.Calendar.Day.MoveOn);
+        this.DayConfig.Today=CloneData(g_JSChartResource.Calendar.Day.Today);
+        this.DayConfig.Font=CloneData(g_JSChartResource.Calendar.Day.Font);
+        this.DayConfig.Selected=CloneData(g_JSChartResource.Calendar.Day.Selected);
+
+        this.MarkDayConfig.Dots=CloneData(g_JSChartResource.Calendar.MarkDay.Dots),
+    
+   
+        this.MonthConfig.Text=CloneData(g_JSChartResource.Calendar.Month.Text);
+        this.MonthConfig.MoveOn=CloneData(g_JSChartResource.Calendar.Month.MoveOn);
+        this.MonthConfig.Today=CloneData(g_JSChartResource.Calendar.Month.Today);
+        this.MonthConfig.Font=CloneData(g_JSChartResource.Calendar.Month.Font);
+    }
+
+    ChangeType(type)
+    {
+        this.Type=type;
+        this.SizeChange=true;
+    }
+
+    Draw()
+    {
+        this.AryCellRect=[];
+        if (this.SizeChange) this.CalculateSize();
+
+        
+        if (this.Type===1)
+        {
+            this.DrawTitle();
+            this.DrawMonths();
+        }
+        else if (this.Type===2)
+        {
+            this.DrawTitle();
+            this.DrawYears();
+        }
+        else
+        {
+            this.DrawTitle();
+            this.DrawWeekTitle();
+            this.DrawDays();
+        }
+
+        this.SizeChange=false;
+    }
+
+    GetWeekTitleInfo()
+    {
+        if (this.WeekTitleConfig.Type===1) return { Count:5, AryWeek:[ 1,2,3,4,5 ] }
+        else return { Count:7, AryWeek:[1,2,3,4,5,6,7]};
+    }
+
+
+    CalculateDayModeSize()
+    {
+        var border=this.ChartBorder.GetBorder();
+        var weekTitle=this.GetWeekTitleInfo();
+        var colCount=weekTitle.Count;
+
+        this.RectClient={ Left:border.Left, Top:border.Top, Bottom:border.Bottom, Right:border.Right };
+        this.RectClient.Width=this.RectClient.Right-this.RectClient.Left;
+        this.RectClient.Height=this.RectClient.Bottom-this.RectClient.Top;
+        var weekHeight=this.RectClient.Height*this.WeekTitleConfig.HRate;
+        var titleHeight=0;
+        if (this.TitleConfig.IsShow) titleHeight=this.RectClient.Height*this.TitleConfig.HRate;
+        this.RectClient.WeekHeight=weekHeight;
+        this.RectClient.TitleHeight=titleHeight;
+
+        var dateHeight=this.RectClient.Height-weekHeight-titleHeight;
+        this.RectClient.Cell={ Width:this.RectClient.Width/colCount, Height:dateHeight/6 };
+    }
+
+    CalculateMonthModeSize()
+    {
+        var border=this.ChartBorder.GetBorder();
+        var colCount=4;
+
+        this.RectClient={ Left:border.Left, Top:border.Top, Bottom:border.Bottom, Right:border.Right };
+        this.RectClient.Width=this.RectClient.Right-this.RectClient.Left;
+        this.RectClient.Height=this.RectClient.Bottom-this.RectClient.Top;
+        var titleHeight=0;
+        if (this.TitleConfig.IsShow) titleHeight=this.RectClient.Height*this.TitleConfig.HRate;
+        this.RectClient.TitleHeight=titleHeight;
+
+        var dateHeight=this.RectClient.Height-titleHeight;
+        this.RectClient.Cell={ Width:this.RectClient.Width/colCount, Height:dateHeight/4 };
+    }
+
+    CalculateSize()   //计算大小
+    {
+        if (this.Type===1) this.CalculateMonthModeSize();
+        else this.CalculateDayModeSize();
+    }
+
+    DrawTitleMoveOnBG(rtBG, config)
+    {
+        if (!config || !config.BGColor) return;
+
+        if (config.Type===1)
+        {
+            this.Canvas.fillStyle=config.BGColor;
+            this.Canvas.fillRect(rtBG.Left,rtBG.Top,rtBG.Width,rtBG.Height);
+        }
+        else
+        {
+            var radius=[3];
+            if (config.RoundRect && IFrameSplitOperator.IsNonEmptyArray(config.RoundRect.Radius)) radius=config.RoundRect.Radius;
+            var path=new Path2D();
+            path.roundRect(ToFixedPoint(rtBG.Left), ToFixedPoint(rtBG.Top), ToFixedRect(rtBG.Width), ToFixedRect(rtBG.Height), radius);
+            this.Canvas.fillStyle=config.BGColor;
+            this.Canvas.fill(path);
+        }
+    }
+
+    DrawTitle()
+    {
+        var config=this.TitleConfig;
+        if (!config.IsShow) return;
+
+        if (!this.Data || !this.Data.Current) return;
+
+        if (this.Type==1) var text=`${this.Data.Current.Year}年`;
+        else var text=`${this.Data.Current.Year}年${this.Data.Current.Month}月`;
+
+        var top=this.RectClient.Top;
+        var left=this.RectClient.Left;
+        var cellSize=this.RectClient.Cell;
+        const fontSize = this.RectClient.TitleHeight*config.Font.SizeRate;
+        var font=`${fontSize}px ${config.Font.Family}`;
+
+        this.Canvas.font=font;
+        this.Canvas.textAlign="left";
+        this.Canvas.textBaseline="bottom";
+
+        var margin=config.BGMargin;
+        var rtCell={ Left:left+margin.Left, Top:top+margin.Top, Width:this.RectClient.Width-2*cellSize.Width-(margin.Left+margin.Right), Height:this.RectClient.TitleHeight-(margin.Top+margin.Bottom) };
+        rtCell.Right=rtCell.Left+rtCell.Width;
+        rtCell.Bottom=rtCell.Top+rtCell.Height;
+
+        var btnTitleID=JSCHART_CALENDAR_BUTTON_ID.MONTH_TITLE_ID;
+        if (this.Type===1) btnTitleID=JSCHART_CALENDAR_BUTTON_ID.YEAR_TITLE_ID;
+        this.AryCellRect.push({ Type:btnTitleID, Rect:rtCell, Data:this.Data.Current });
+
+        var bMoveOnTitle=false;
+        if (this.MoveOnData && this.MoveOnData.Data)
+        {
+            var item=this.MoveOnData.Data;
+            if (item.Type===btnTitleID)
+            {
+                this.DrawTitleMoveOnBG(rtCell, config.MoveOn);
+                bMoveOnTitle=true;
+            }
+        }
+        
+        var xText=left+cellSize.Width*0.3;
+        var yText=this.RectClient.Top+this.RectClient.TitleHeight/2+fontSize/2;
+        var color=config.Color;
+        if (bMoveOnTitle && config.MoveOn.Color) color=config.MoveOn.Color;
+        this.Canvas.fillStyle=color;
+        this.Canvas.fillText(text, xText, yText);
+
+        // 上下箭头
+        var rtDown={ Top:rtCell.Top, Bottom:rtCell.Bottom, Width:rtCell.Height, Height:rtCell.Height };
+        rtDown.Right=this.RectClient.Right-cellSize.Width*0.3;
+        rtDown.Left=rtDown.Right-rtDown.Width;
+        var btnDownID=JSCHART_CALENDAR_BUTTON_ID.MONTH_DOWN_ARROW_ID;
+        if (this.Type===1) btnDownID=JSCHART_CALENDAR_BUTTON_ID.YEAR_DOWN_ARROW_ID;
+
+        this.AryCellRect.push({ Type:btnDownID, Rect:rtDown, Data:null });
+
+        var bMoveOnArrow=false;
+        if (this.MoveOnData && this.MoveOnData.Data)
+        {
+             var item=this.MoveOnData.Data;
+            if (item.Type===btnDownID)
+            {
+                this.DrawTitleMoveOnBG(rtDown, config.MoveOn);
+                bMoveOnArrow=true;
+            }
+        }
+
+        this.DrawTitleArrow(rtDown, 1);
+
+        var rtUp={ Top:rtCell.Top, Bottom:rtCell.Bottom, Width:rtCell.Height, Height:rtCell.Height };
+        rtUp.Right=rtDown.Left-cellSize.Width*0.1;
+        rtUp.Left=rtUp.Right-rtUp.Width;
+        var btnUpID=JSCHART_CALENDAR_BUTTON_ID.MONTH_UP_ARROW_ID;
+        if (this.Type===1) btnUpID=JSCHART_CALENDAR_BUTTON_ID.YEAR_UP_ARROW_ID;
+
+        this.AryCellRect.push({ Type:btnUpID, Rect:rtUp, Data:null });
+
+        var bMoveOnArrow=false;
+        if (this.MoveOnData && this.MoveOnData.Data)
+        {
+            var item=this.MoveOnData.Data;
+            if (item.Type===btnUpID)
+            {
+                this.DrawTitleMoveOnBG(rtUp, config.MoveOn);
+                bMoveOnArrow=true;
+            }
+        }
+
+        this.DrawTitleArrow(rtUp, 0);
+
+    }
+
+    DrawTitleArrow(rtCell, type)
+    {
+        var config=this.TitleConfig;
+        const scale = config.Arrow.Scale;       // 缩放比值，1=最大
+        const triSide = rtCell.Width * scale;
+        const triH = Math.sqrt(3) / 2 * triSide;
+
+        // 区域内居中偏移
+        const offsetX = (rtCell.Width - triSide) / 2;
+        const offsetY = (rtCell.Height - triH) / 2;
+
+        // 三角形起始坐标（加上rtCell左上角）
+        const x0 = rtCell.Left + offsetX;
+        const y0 = rtCell.Top + offsetY;
+
+        // 绘制等边三角形
+        if (type===0)
+        {
+            this.Canvas.beginPath();
+            this.Canvas.moveTo(x0 + triSide / 2, y0);        // 顶部顶点
+            this.Canvas.lineTo(x0, y0 + triH);                // 左下角
+            this.Canvas.lineTo(x0 + triSide, y0 + triH);      // 右下角
+            this.Canvas.closePath();
+        }
+        else
+        {
+            this.Canvas.beginPath();
+            this.Canvas.moveTo(x0, y0);
+            this.Canvas.lineTo(x0 + triSide, y0);
+            this.Canvas.lineTo(x0 + triSide / 2, y0 + triH);
+            this.Canvas.closePath();
+        }
+        
+        this.Canvas.fillStyle = config.Arrow.Color;
+        this.Canvas.fill();
+    }
+
+    DrawWeekTitle()
+    {
+        var config=this.WeekTitleConfig;
+        var weekTitle=this.GetWeekTitleInfo();
+        var colCount=weekTitle.Count;
+
+        var yTop=this.RectClient.Top+this.RectClient.TitleHeight;
+        var left=this.RectClient.Left;
+        var cellSize=this.RectClient.Cell;
+        const fontSize = this.RectClient.WeekHeight*config.Font.SizeRate;
+        var font=`${fontSize}px ${config.Font.Family}`;
+
+        this.Canvas.font=font;
+        this.Canvas.textAlign="left";
+        this.Canvas.textBaseline="bottom";
+
+        var xCell=left, yCell=yTop;
+        for(var i=0; i<colCount; ++i)
+        {
+            var value=weekTitle.AryWeek[i];
+            var text=config.AryText[value];
+
+            var rtCell={ Left:xCell, Top:yCell, Width:cellSize.Width, Height:this.RectClient.WeekHeight };
+            rtCell.Right=rtCell.Left+rtCell.Width;
+            rtCell.Bottom=rtCell.Top+rtCell.Height;
+
+            if ((i%2)===0)
+            {
+                //this.Canvas.fillStyle="rgb(250,100,0)";
+                //this.Canvas.fillRect(rtCell.Left,rtCell.Top,rtCell.Width,rtCell.Height);
+            }
+
+            if (text)
+            {
+                var textWidth=this.Canvas.measureText(text).width;
+                var xText=rtCell.Left+(rtCell.Width-textWidth)/2;
+                var yText=rtCell.Top+rtCell.Height/2+fontSize/2;
+
+                this.Canvas.fillStyle=config.Color;
+                this.Canvas.fillText(text, xText, yText);
+            }
+
+            xCell=rtCell.Right;
+        }
+    }
+
+    DrawMonths()
+    {
+        if (!this.Data || !IFrameSplitOperator.IsNonEmptyArray(this.Data.Months)) return;
+
+        var colCount=4;
+        var config=this.MonthConfig;
+        var cellSize=this.RectClient.Cell;
+        const dayFontSize = Math.min(cellSize.Width, cellSize.Height)*config.Font.SizeRate;
+        var dayFont=`${dayFontSize}px ${config.Font.Family}`;
+
+        var date=new Date();
+        var today=date.getFullYear()*10000+(date.getMonth()+1)*100;
+        var range=this.GetDateLimitRange();
+
+        this.Canvas.font=dayFont;
+        this.Canvas.textAlign="left";
+        this.Canvas.textBaseline="bottom";
+        
+        var left=this.RectClient.Left;
+        var xCell=left, yCell=this.RectClient.Top+this.RectClient.TitleHeight;
+        var xText, yText;
+        for(var i=0, j=0; i<this.Data.Months.length;++i)
+        {
+            var dayItem=this.Data.Months[i];
+            var rtCell={ Left:xCell, Top:yCell, Width:cellSize.Width, Height:cellSize.Height };
+            rtCell.Right=rtCell.Left+rtCell.Width;
+            rtCell.Bottom=rtCell.Top+rtCell.Height;
+
+            var bDisable=(dayItem.Date>range.End || dayItem.Date<range.Start);
+
+            var bMoveOn=false;
+            var bToday=false;
+            if (today===dayItem.Date)
+            {
+                this.Canvas.fillStyle=config.Today.BGColor;
+                var radius=Math.min(cellSize.Width, cellSize.Height)*0.40;
+                var x=rtCell.Left+rtCell.Width/2, y=rtCell.Top+rtCell.Height/2;
+                this.Canvas.beginPath();
+                this.Canvas.arc(x, y, radius, 0, Math.PI * 2);
+                this.Canvas.fill();
+                bToday=true;
+            }
+            else if (this.MoveOnData && this.MoveOnData.Data)
+            {
+                var item=this.MoveOnData.Data;
+                if (item.Type===JSCHART_CALENDAR_BUTTON_ID.MONTH_CELL_ID && item.Data.Date==dayItem.Date)
+                {
+                    if (config.MoveOn.BGColor)
+                    {
+                        this.Canvas.fillStyle=config.MoveOn.BGColor;
+                        var radius=Math.min(cellSize.Width, cellSize.Height)*0.42;
+                        var x=rtCell.Left+rtCell.Width/2, y=rtCell.Top+rtCell.Height/2;
+                        this.Canvas.beginPath();
+                        this.Canvas.arc(x, y, radius, 0, Math.PI * 2);
+                        this.Canvas.fill();
+
+                        //this.Canvas.fillRect(rtCell.Left,rtCell.Top,rtCell.Width,rtCell.Height);
+                    }
+                    bMoveOn=true;
+                }
+            }
+
+            if (!bDisable) this.AryCellRect.push({ Type:JSCHART_CALENDAR_BUTTON_ID.MONTH_CELL_ID, Rect:rtCell, Data:dayItem });
+           
+            if (dayItem.Text)
+            {
+                var textWidth=this.Canvas.measureText(dayItem.Text).width;
+                xText=rtCell.Left+(rtCell.Width-textWidth)/2;
+                yText=rtCell.Top+rtCell.Height/2+dayFontSize/2+config.Text.YOffset;
+
+                var color=config.Text.Color[0];
+                if (dayItem.Type!==0) color=config.Text.Color[1];
+                if (bDisable) color=config.Text.Color[2];
+                if (bMoveOn && config.MoveOn.Color) color=config.MoveOn.Color;
+                if (bToday && config.Today.Color)  color=config.Today.Color;
+
+                this.Canvas.fillStyle=color;
+                this.Canvas.fillText(dayItem.Text, xText, yText);
+            }
+            
+            xCell=rtCell.Right;
+            if (j>0 && ((j+1)%colCount)==0)     //换行
+            {
+                yCell=rtCell.Bottom;
+                xCell=left
+            }
+                
+            ++j;
+        }
+    }
+
+    DayYears()
+    {
+
+    }
+
+    IsSelectedDay(date)
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.ArySelectedDay)) return false;
+
+        for(var i=0;i<this.ArySelectedDay.length;++i)
+        {
+            var item=this.ArySelectedDay[i];
+            if (item.Date==date) return true;
+        }
+
+        return false;
+    }
+
+    GetDateLimitRange()
+    {
+        var range={ Start:0, End:99999999 };    //范围
+        if (!this.DateLimit) return range;
+
+        if (this.DateLimit.End)
+        {
+            var item=this.DateLimit.End;
+            if (item.Enable)
+            {
+                var date=new Date();
+                range.End=date.getFullYear()*10000+(date.getMonth()+1)*100+date.getDate();
+                if (IFrameSplitOperator.IsPlusNumber(item.Date)) range.End=item.Date;
+            }
+        }
+
+        if (this.DateLimit.Start)
+        {
+            var item=this.DateLimit.Start;
+            if (item.Enable)
+            {
+            if (IFrameSplitOperator.IsPlusNumber(item.Date)) range.Start=item.Date;
+            }
+        }
+
+        return range;
+    }
+
+    GetMarkItemByDate(date)
+    {
+        if (!this.Data.MapDayMarks.has(date)) return null;
+
+        return this.Data.MapDayMarks.get(date);
+    }
+
+    DrawDays()
+    {
+        if (!this.Data || !IFrameSplitOperator.IsNonEmptyArray(this.Data.Days)) return;
+
+        var weekTitle=this.GetWeekTitleInfo();
+        var colCount=weekTitle.Count;
+        var config=this.DayConfig;
+        var cellSize=this.RectClient.Cell;
+        const dayFontSize = Math.min(cellSize.Width, cellSize.Height)*config.Font.SizeRate;;
+        var dayFont=`${dayFontSize}px ${config.Font.Family}`;
+
+        var date=new Date();
+        var today=date.getFullYear()*10000+(date.getMonth()+1)*100+date.getDate();
+        var range=this.GetDateLimitRange();
+
+        this.Canvas.font=dayFont;
+        this.Canvas.textAlign="left";
+        this.Canvas.textBaseline="bottom";
+        
+        var left=this.RectClient.Left;
+        var xCell=left, yCell=this.RectClient.Top+this.RectClient.WeekHeight+this.RectClient.TitleHeight;
+        var xText, yText;
+        for(var i=0, j=0; i<this.Data.Days.length;++i)
+        {
+            var dayItem=this.Data.Days[i];
+            var rtCell={ Left:xCell, Top:yCell, Width:cellSize.Width, Height:cellSize.Height };
+            rtCell.Right=rtCell.Left+rtCell.Width;
+            rtCell.Bottom=rtCell.Top+rtCell.Height;
+
+            if (!weekTitle.AryWeek.includes(dayItem.Week)) continue;
+
+            var bDisable=(dayItem.Date>range.End || dayItem.Date<range.Start);
+            
+            var bMoveOn=false;
+            var bToday=false;
+            if (today===dayItem.Date)
+            {
+                this.Canvas.fillStyle=config.Today.BGColor;
+                var radius=Math.min(cellSize.Width, cellSize.Height)*config.Today.RadiusRate;
+                var x=rtCell.Left+rtCell.Width/2, y=rtCell.Top+rtCell.Height/2;
+                this.Canvas.beginPath();
+                this.Canvas.arc(x, y, radius, 0, Math.PI * 2);
+                this.Canvas.fill();
+                bToday=true;
+            }
+            else if (this.MoveOnData && this.MoveOnData.Data)
+            {
+                var item=this.MoveOnData.Data;
+                if (item.Type===JSCHART_CALENDAR_BUTTON_ID.DAY_CELL_ID && item.Data.Date==dayItem.Date)
+                {
+                    if (config.MoveOn.BGColor)
+                    {
+                        this.Canvas.fillStyle=config.MoveOn.BGColor;
+                        var radius=Math.min(cellSize.Width, cellSize.Height)*config.MoveOn.RadiusRate;
+                        var x=rtCell.Left+rtCell.Width/2, y=rtCell.Top+rtCell.Height/2;
+                        this.Canvas.beginPath();
+                        this.Canvas.arc(x, y, radius, 0, Math.PI * 2);
+                        this.Canvas.fill();
+
+                        //this.Canvas.fillRect(rtCell.Left,rtCell.Top,rtCell.Width,rtCell.Height);
+                    }
+                    bMoveOn=true;
+                }
+            }
+
+            if (this.IsSelectedDay(dayItem.Date))
+            {
+                var radius=Math.min(cellSize.Width, cellSize.Height)*config.Selected.RadiusRate;
+                var x=rtCell.Left+rtCell.Width/2, y=rtCell.Top+rtCell.Height/2;
+                var color=config.Selected.BorderColor[0];
+                if (bToday) 
+                {
+                    radius-=2;
+                    color=config.Selected.BorderColor[1];
+                }
+                this.Canvas.strokeStyle=color;
+                this.Canvas.beginPath();
+                this.Canvas.arc(x, y, radius, 0, Math.PI * 2);
+                this.Canvas.closePath();
+                this.Canvas.stroke();
+            }
+
+            if (!bDisable)
+                this.AryCellRect.push({ Type:JSCHART_CALENDAR_BUTTON_ID.DAY_CELL_ID, Rect:rtCell, Data:dayItem  });
+        
+            yText=rtCell.Top+rtCell.Height/2+dayFontSize/2+config.Text.YOffset; //文字底部
+            if (dayItem.Text)
+            {
+                var textWidth=this.Canvas.measureText(dayItem.Text).width;
+                xText=rtCell.Left+(rtCell.Width-textWidth)/2;
+
+                var color=config.Text.Color[0];
+                if (dayItem.Type!==0) color=config.Text.Color[1];
+                if (bDisable) color=config.Text.Color[2];
+                if (bMoveOn && config.MoveOn.Color) color=config.MoveOn.Color;
+                if (bToday && config.Today.Color)  color=config.Today.Color;
+
+                this.Canvas.fillStyle=color;
+                this.Canvas.fillText(dayItem.Text, xText, yText);
+            }
+
+            var markItem=this.GetMarkItemByDate(dayItem.Date);
+            
+            if (markItem) this.DrawMarkDay(dayItem, markItem, rtCell, yText);
+            
+            xCell=rtCell.Right;
+            if (j>0 && ((j+1)%colCount)==0)     //换行
+            {
+                yCell=rtCell.Bottom;
+                xCell=left
+            }
+                
+            ++j;
+        }
+    }
+
+    DrawMarkDay(dayItem, markItem, rtCell, yText)
+    {
+        var config=this.MarkDayConfig;
+        var radius=config.Dots.Radius;
+        var yOffset=config.Dots.YOffset;
+        var color=config.Dots.Color;
+
+        if (markItem.Color) color=markItem.Color;
+        if (IFrameSplitOperator.IsNumber(markItem.YOffset)) yOffset=markItem.YOffset;
+        if (IFrameSplitOperator.IsNumber(markItem.Radius)) radius=markItem.Radius;
+
+        var x=rtCell.Left+rtCell.Width/2;
+        var y=yText+yOffset;
+        this.Canvas.fillStyle=color;
+        this.Canvas.beginPath();
+        this.Canvas.arc(x, y, radius, 0, Math.PI * 2);
+        this.Canvas.fill();
+    }
+
+    PtInCell(x,y)
+    {
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.AryCellRect)) return null;
+
+        for(var i=0;i<this.AryCellRect.length;++i)
+        {
+            var item=this.AryCellRect[i];
+            var rtCell=item.Rect;
+            if (x>=rtCell.Left && x<=rtCell.Right && y>=rtCell.Top && y<=rtCell.Bottom)
+            {
+                var data={ Rect:rtCell, Type:item.Type, Data:item.Data };
+                return data;
+            }
+        }
+
+        return null;
+    }
+
+    OnMouseOn(x,y,e)
+    {
+        var pixelTatio = GetDevicePixelRatio();
+        var insidePoint={X:x/pixelTatio, Y:y/pixelTatio};
+        var uiElement;
+        if (this.UIElement) uiElement={Left:this.UIElement.getBoundingClientRect().left, Top:this.UIElement.getBoundingClientRect().top};
+        else uiElement={Left:null, Top:null};
+
+        var bDraw=false;
+        var cell=this.PtInCell(x,y);
+        if (cell)
+        {
+            bDraw=false;
+            var selData=this.MoveOnData.Data;
+            if (selData && cell.Type==selData.Type)
+            {
+                if (cell.Type===JSCHART_CALENDAR_BUTTON_ID.DAY_CELL_ID || cell.Type===JSCHART_CALENDAR_BUTTON_ID.MONTH_CELL_ID)
+                {
+                    if (cell.Data.Date!=selData.Data.Date)
+                    {
+                        this.MoveOnData.Data={ Type:cell.Type, Data:cell.Data };
+                        bDraw=true;
+                    }
+                }
+            }
+            else
+            {
+                this.MoveOnData.Data={ Type:cell.Type, Data:cell.Data };
+                bDraw=true;
+            }
+
+            return { Redraw:bDraw, Cell:cell }
+        }
+
+
+        if (this.MoveOnData.Data)
+        {
+            this.MoveOnData.Data=null;
+            bDraw=true;
+        }
+
+        return { Redraw:bDraw, Cell:null }
+    }
+
+
+    OnMouseDown(x,y,e)
+    {
+        var cell=this.PtInCell(x,y);
+        if (!cell) return null;
+
+        var bDraw=false;
+        
+        return { Type:cell.Type, Redraw:bDraw, Data:cell.Data };
+    }
+
+    SetSelectedDay(aryData)
+    {
+        this.ArySelectedDay=[];
+        if (IFrameSplitOperator.IsNonEmptyArray(aryData)) this.ArySelectedDay=aryData.slice();
+    }
+
+}
+
+
+
+/*
+   Copyright (c) 2018 jones
+ 
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   开源项目 https://github.com/jones2000/HQChart
+ 
+   jones_2000@163.com
+
+   内置画图工具高级设置框
+   1.警告线设置
+*/
+
+class IJSDialogAdvancedSetting
+{
+    static MapClass=new Map();
+
+    static Create(className, option)
+    {
+        if (!IJSDialogAdvancedSetting.MapClass.has(className)) 
+        {
+            JSConsole.Chart.Warn(`[IJSDialogAdvancedSetting::Create] can't find class=${className}.`);
+            return null;
+        }
+
+        var item=IJSDialogAdvancedSetting.MapClass.get(className);
+        return item.Create();
+    }
+
+    constructor()
+    {
+        this.ClassName="IJSDialogAdvancedSetting";
+        this.HQChart = null;
+        this.DivDialog = null;
+        this.TitleDOM=null;
+        this.DragTitle=null;
+
+        this.ModifyButton=null;
+        this.CreateButton=null;
+        this.OkButton=null;
+
+        this.ChartPicture=null;
+        this.DataBackUp=null;       //数据备份
+
+        this.InputDelay={ Timer:null, Delay:500 };       //输入防抖
+       
+    }
+
+    Inital(chart, option)
+    {
+        this.HQChart = chart;
+    }
+
+    
+
+    Destroy()
+    {
+        if (this.DivDialog) 
+        {
+            if (document && document.body && document.body.removeChild) document.body.removeChild(this.DivDialog);
+            this.DivDialog=null;
+        }
+    }
+
+    Create()
+    {
+        if(this.DivDialog) return;
+
+        this.CreateDialog();
+        this.BindControl();
+        this.BindDragTitle();
+    }
+
+    //隐藏窗口
+    Hidden()
+    {
+        if(this.DivDialog)
+        {
+            this.DivDialog.style.visibility = "hidden";
+        }
+    }
+
+    Close()
+    {
+        throw new Error("子类没有实现 IJSDialogAdvancedSetting::Close()");
+    }
+
+    Show(x, y, option)
+    {
+        throw new Error("子类没有实现 IJSDialogAdvancedSetting::Show()");
+    }
+
+    Cancel()
+    {
+        throw new Error("子类没有实现 IJSDialogAdvancedSetting::Cancel()");
+    }
+
+    SetTitle(title)
+    {
+        this.TitleDOM.innerText=title;
+    }
+
+    ClearDelayTimer()
+    {
+        clearTimeout(this.InputDelay.Timer);
+        this.InputDelay.Timer=null;
+    }
+
+    Save()
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+
+        //保存到缓存
+        if (this.HQChart.ChartDrawStorage) this.HQChart.ChartDrawStorage.SaveDrawData(this.ChartPicture);
+    }
+
+    IsModifyMode()
+    {
+        return this.Type===1;
+    }
+
+    ///////////////////////////////////////////////////////////////////////
+    //内部函数
+
+    GetTemplateHtml()
+    {
+        throw new Error("子类必须实现 GetTemplateHtml()");
+    }
+
+    CreateDialog()
+    {
+        if(this.DivDialog) return;
+
+        let html = this.GetTemplateHtml();
+        let div = document.createElement("div");
+        div.innerHTML = html;
+        this.DivDialog = div.firstElementChild;
+        document.body.appendChild(this.DivDialog);
+
+        this.TitleDOM=this.DivDialog.querySelector(".js-title-name");
+    }
+
+    // 简单拖拽（标题栏拖动）
+    BindDragTitle()
+    {
+        var divTitle = this.DivDialog.querySelector(".js-title");
+        divTitle.onmousedown = (e)=>{ this.OnMouseDownTitle(e); }
+    }
+
+    //绑定控件和事件
+    BindControl()
+    {
+        
+
+       
+    }
+
+    //拖动
+    OnMouseDownTitle(e)
+    {
+        if (!this.DivDialog) return;
+
+        var dragData={ X:e.clientX, Y:e.clientY };
+        dragData.YOffset=e.clientX - this.DivDialog.offsetLeft;
+        dragData.XOffset=e.clientY - this.DivDialog.offsetTop;
+        this.DragTitle=dragData;
+
+        document.onmousemove=(e)=>{ this.DocOnMouseMoveTitle(e); }
+        document.onmouseup=(e)=>{ this.DocOnMouseUpTitle(e); }
+    }
+
+    DocOnMouseMoveTitle(e)
+    {
+        if (!this.DragTitle) return;
+
+        var scrollPos=GetScrollPosition();
+        var left = e.clientX - this.DragTitle.YOffset;
+        var top = e.clientY - this.DragTitle.XOffset;
+
+        var right=left+this.DivDialog.offsetWidth;
+        var bottom=top+ this.DivDialog.offsetHeight;
+        
+        if ((right+5)>=window.innerWidth) left=window.innerWidth-this.DivDialog.offsetWidth-5;
+        if ((bottom+5)>=(window.innerHeight+scrollPos.Top)) top=(window.innerHeight-this.DivDialog.offsetHeight-5)+scrollPos.Top;
+
+        this.DivDialog.style.left = left + 'px';
+        this.DivDialog.style.top = top + 'px';
+
+        if (e.preventDefault) e.preventDefault();
+        if (e.stopPropagation) e.stopPropagation();
+    }
+
+    DocOnMouseUpTitle(e)
+    {
+        this.DragTitle=null;
+
+        document.onmousemove = null;
+        document.onmouseup = null;
+    }
+}
+
+class ColorControl
+{
+    constructor(config)
+    {
+        this.DivDialog=null;
+        //线段颜色
+        this.ColorPicker=null;
+        this.ColorButton=null;
+        this.ColorPreviewDOM=null;
+        this.ColorTextDOM=null;
+        this.AlphaPicker=null;
+        this.AlphaTextDOM=null;
+        this.OnColorChangeCallback=null;
+
+        this.EnableCheckbox=null;
+
+        this.CSSSelectorConfig=
+        {
+            ColorPicker:null,       //".js-line-color",
+            ColorButton:null,       //".js-line-color-btn",
+            ColorPreviewDOM:null,   //".UMyChart_AlertSetting_Color_Preview",
+            ColorTextDOM:null,      //".UMyChart_AlertSetting_Color_Text",
+            Checkbox:null,
+
+            AlphaPicker: null,  //".js-text-alpha-picker",
+            AlphaTextDOM:null,  // ".js-text-alpha-text"
+        }
+
+        if (config.CSSSelector)
+        {
+            var item=config.CSSSelector;
+            var dest=this.CSSSelectorConfig;
+
+            dest.ColorPicker=item.ColorPicker;
+            dest.ColorButton=item.ColorButton;
+            dest.ColorPreviewDOM=item.ColorPreviewDOM;
+            dest.ColorTextDOM=item.ColorTextDOM;
+            dest.Checkbox=item.Checkbox;
+            dest.AlphaPicker=item.AlphaPicker;
+            dest.AlphaTextDOM=item.AlphaTextDOM;
+        }
+    }
+
+    BindControl(domDialog)
+    {
+        this.DivDialog=domDialog;
+        // 线段颜色选择
+        var config=this.CSSSelectorConfig;
+        this.ColorPicker = this.DivDialog.querySelector(config.ColorPicker);
+        this.ColorButton = this.DivDialog.querySelector(config.ColorButton);
+        this.ColorPreviewDOM = this.ColorButton.querySelector(config.ColorPreviewDOM);
+        this.ColorTextDOM = this.ColorButton.querySelector(config.ColorTextDOM);
+
+        if (config.AlphaPicker && config.AlphaTextDOM)
+        {
+            this.AlphaPicker = this.DivDialog.querySelector(config.AlphaPicker);
+            this.AlphaTextDOM = this.DivDialog.querySelector(config.AlphaTextDOM);
+            this.AlphaPicker.oninput = ()=>
+            {
+                var alpha = Number(this.AlphaPicker.value);
+                this.AlphaTextDOM.textContent = alpha.toFixed(2);
+                if (this.OnColorChangeCallback) this.OnColorChangeCallback(this.GetColor());
+            }
+        }
+
+        this.ColorButton.onclick = () => 
+        {
+            this.ColorPicker.click();
+        };
+
+        this.ColorPicker.oninput = () => 
+        {
+            const color = this.ColorPicker.value;
+            this.ColorPreviewDOM.style.background = color;
+            this.ColorTextDOM.textContent = this.GetColorName(color);
+
+            if (this.OnColorChangeCallback)  this.OnColorChangeCallback(this.GetColor());
+        };
+
+        if (config.Checkbox)
+        {
+            this.EnableCheckbox = this.DivDialog.querySelector(config.Checkbox);
+            this.EnableCheckbox.addEventListener("change", ()=>
+            {
+                var enable=this.IsEnableColor();
+                this.EnableColor(enable);
+                this.OnColorChangeCallback(this.GetColor());
+            });
+        }
+    }
+
+    SetColor(color)
+    {
+        if (color===null)
+        {
+            if (this.EnableCheckbox) this.EnableCheckbox.checked = false;
+            this.EnableColor(false);
+        }
+        else
+        {
+            if (IChartDrawPicture.IsRGBAColor(color))
+            {
+                var data=IChartDrawPicture.RGBAToRGB(color);
+                color=data.Color;
+
+                if (this.AlphaPicker) this.AlphaPicker.value = data.Alpha;
+                if (this.AlphaTextDOM) this.AlphaTextDOM.textContent = data.Alpha.toFixed(2);
+            }
+            else
+            {
+                if (this.AlphaPicker) this.AlphaPicker.value = 1;
+                if (this.AlphaTextDOM) this.AlphaTextDOM.textContent = "1.00";
+            }
+
+            this.ColorPicker.value = color;
+            this.ColorPreviewDOM.style.background = color;
+            this.ColorTextDOM.textContent = this.GetColorName(color);
+            if (this.EnableCheckbox) this.EnableCheckbox.checked = true;
+            this.EnableColor(true);
+        }
+    }
+
+    GetColor()
+    {
+        if (this.EnableCheckbox && this.EnableCheckbox.checked===false) return null;
+
+        var color=this.ColorPreviewDOM.style.background;    //rgb
+        var alpha=1;
+        if (this.AlphaPicker) alpha=Number(this.AlphaPicker.value);
+        if (alpha<1) color=IChartDrawPicture.ColorToRGBA(color,alpha);
+        return color;
+    }
+
+    GetColorName(color)
+    {
+        if (IChartDrawPicture.IsHexColor(color)) return color;
+
+        return IChartDrawPicture.RGBToHex(color);
+    }
+
+    EnableColor(value)
+    {
+        if (!this.EnableCheckbox) return;
+        
+        this.ColorPicker.disabled = !value;
+        if (this.AlphaPicker) this.AlphaPicker.disabled = !value;
+        if (value) this.ColorButton.classList.remove("disabled");
+        else this.ColorButton.classList.add("disabled");
+    }
+
+    IsEnableColor()
+    {
+        if(!this.EnableCheckbox) return false;
+        return this.EnableCheckbox.checked;
+    }
+}
+
+class FontControl
+{
+    static ParseFontString(fontStr)
+    {
+        var pixelRatio=GetDevicePixelRatio();
+        const result = 
+        {
+            IsBold: false,
+            IsItalic: false,
+            FontSize: 14,
+            FontFamily: "Microsoft YaHei",
+        };
+
+        if (!fontStr || typeof fontStr !== "string")
+        {
+            return result;
+        }
+
+        const parts = fontStr.split(/\s+/);
+        const sizeReg = /^(\d+)px$/;
+        let hitSize = false;
+        const styleParts = [];
+        const familyParts = [];
+        let sizePart = "";
+
+        for (const p of parts)
+        {
+            if (!hitSize && sizeReg.test(p))
+            {
+                sizePart = p;
+                hitSize = true;
+                continue;
+            }
+            if (!hitSize)
+            {
+                styleParts.push(p);
+            }
+            else
+            {
+                familyParts.push(p);
+            }
+        }
+
+        for (const s of styleParts)
+        {
+            if (s === "bold") result.IsBold = true;
+            if (s === "italic") result.IsItalic = true;
+        }
+
+        if (sizePart)
+        {
+            const num = parseInt(sizePart, 10);
+            if (!isNaN(num))
+            {
+                result.FontSize = num;
+                result.FontSize/=pixelRatio;
+            }
+        }
+
+        if (familyParts.length > 0)
+        {
+            result.FontFamily = familyParts.join(" ");
+        }
+
+        return result;
+    }
+
+    constructor(config)
+    {
+        this.DivDialog = null;
+        // 控件DOM
+        this.FontFamilySelect = null;
+        this.FontSizeSelect = null;
+        this.BoldBtn = null;
+        this.ItalicBtn = null;
+
+        this.OnFontChangeCallback = null;
+
+        this.CSSSelectorConfig =
+        {
+            FontFamily: null,    // ".js-font-family"
+            FontSize: null,      // ".js-font-size"
+            BoldBtn: null,       // ".js-bold"
+            ItalicBtn: null,     // ".js-italic"
+        }
+
+        if (config.CSSSelector)
+        {
+            var item = config.CSSSelector;
+            var dest = this.CSSSelectorConfig;
+
+            dest.FontFamily = item.FontFamily;
+            dest.FontSize = item.FontSize;
+            dest.BoldBtn = item.BoldBtn;
+            dest.ItalicBtn = item.ItalicBtn;
+        }
+    }
+
+    BindControl(domDialog)
+    {
+        this.DivDialog = domDialog;
+        var config = this.CSSSelectorConfig;
+
+        this.FontFamilySelect = this.DivDialog.querySelector(config.FontFamily);
+        this.FontSizeSelect = this.DivDialog.querySelector(config.FontSize);
+        this.BoldBtn = this.DivDialog.querySelector(config.BoldBtn);
+        this.ItalicBtn = this.DivDialog.querySelector(config.ItalicBtn);
+
+        // 粗体点击切换 active
+        this.BoldBtn.onclick = () =>
+        {
+            this.BoldBtn.classList.toggle('active');
+            if (this.OnFontChangeCallback) this.OnFontChangeCallback(this.GetFont());
+        };
+
+        // 斜体点击切换 active
+        this.ItalicBtn.onclick = () =>
+        {
+            this.ItalicBtn.classList.toggle('active');
+            if (this.OnFontChangeCallback) this.OnFontChangeCallback(this.GetFont());
+        };
+
+        // 字体下拉变化
+        this.FontFamilySelect.onchange = () =>
+        {
+            if (this.OnFontChangeCallback) this.OnFontChangeCallback(this.GetFont());
+        };
+
+        // 字号下拉变化
+        this.FontSizeSelect.onchange = () =>
+        {
+            if (this.OnFontChangeCallback) this.OnFontChangeCallback(this.GetFont());
+        };
+    }
+
+    /**
+     * 设置字体，传入标准 ctx.font 字符串："italic bold 14px Microsoft YaHei"
+     * @param {string} fontStr
+     */
+    SetFont(font)
+    {
+        var fontInfo=null;
+        if (IFrameSplitOperator.IsObject(font))
+        {
+            //{ Family:'微软雅黑', Size:20, Weight:null, Style:null };    //Weight(bold 粗体), Style(italic)
+            fontInfo=
+            {
+                IsBold: font.Weight=="bold",
+                IsItalic: font.Style=="italic",
+                FontSize: font.Size || 14,
+                FontFamily: font.Family || "Microsoft YaHei",
+            }
+        }
+        else
+        {
+            fontInfo = FontControl.ParseFontString(font);
+        }
+        
+
+        // 回填字体下拉
+        const familyOpt = Array.from(this.FontFamilySelect.options).find(opt => opt.value === fontInfo.FontFamily);
+        if (familyOpt)
+        {
+            this.FontFamilySelect.value = fontInfo.FontFamily;
+        }
+
+        // 回填字号下拉
+        const sizeOpt = Array.from(this.FontSizeSelect.options).find(opt => Number(opt.value) === fontInfo.FontSize);
+        if (sizeOpt)
+        {
+            this.FontSizeSelect.value = fontInfo.FontSize;
+        }
+
+        // 粗斜按钮状态
+        if (fontInfo.IsBold)
+            this.BoldBtn.classList.add('active');
+        else
+            this.BoldBtn.classList.remove('active');
+
+        if (fontInfo.IsItalic)
+            this.ItalicBtn.classList.add('active');
+        else
+            this.ItalicBtn.classList.remove('active');
+    }
+
+    /**
+     * 获取拼接好的 ctx.font 字符串
+     */
+    GetFont()
+    {
+        const fontFamily = this.FontFamilySelect.value;
+        const fontSize = Number(this.FontSizeSelect.value);
+        const bold = this.BoldBtn.classList.contains('active');
+        const italic = this.ItalicBtn.classList.contains('active');
+        const pixelRatio=GetDevicePixelRatio();
+
+        const arr = [];
+        if (italic) arr.push('italic');
+        if (bold) arr.push('bold');
+        arr.push(`${fontSize*pixelRatio}px`);
+        arr.push(fontFamily);
+        var text=arr.join(' ');
+
+        var result=
+        {
+            IsBold: bold,
+            IsItalic: italic,
+            FontSize: fontSize,
+            FontFamily: fontFamily,
+            Text: text
+        };
+
+        return result;
+    }
+}
+
+class TabControl
+{
+    constructor(config)
+    {
+        this.DivDialog = null;
+        // 控件DOM
+        this.TabDOMList=null;
+        this.TabPanelDOMList=null;
+        this.CurrentTabID = null;
+
+        this.OnTabChangeCallback = null;
+
+        this.CSSSelectorConfig =
+        {
+            TabDOMList: null,    // ".js-font-family"
+            TabPanelDOMList: null,      // ".js-font-size"
+        }
+
+        if (config.CSSSelector)
+        {
+            var item = config.CSSSelector;
+            var dest = this.CSSSelectorConfig;
+
+            dest.TabDOMList = item.TabDOMList;
+            dest.TabPanelDOMList = item.TabPanelDOMList;
+        }
+    }
+
+    BindControl(domDialog)
+    {
+        this.DivDialog = domDialog;
+        this.TabDOMList = domDialog.querySelectorAll(this.CSSSelectorConfig.TabDOMList);
+        this.TabPanelDOMList = domDialog.querySelectorAll(this.CSSSelectorConfig.TabPanelDOMList);
+
+        this.TabDOMList.forEach(tab =>
+        {
+            tab.addEventListener('click', () =>
+            {
+                const tabKey = tab.dataset.tab;
+                this.SwitchTab(tabKey);
+            });
+        });
+
+        // 初始化激活第一个active的tab
+        const activeTab = domDialog.querySelector(this.CSSSelectorConfig.TabDOMList + '.active');
+        if (activeTab)
+        {
+            this.CurrentTabID = activeTab.dataset.tab;
+        }
+    }
+
+    SwitchTab(tabID)
+    {
+        if (!tabID) return;
+        this.CurrentTabID = tabID;
+
+        // 切换tab激活样式
+        this.TabDOMList.forEach(tab =>
+        {
+            tab.classList.toggle('active', tab.dataset.tab === tabID);
+        });
+        // 切换面板显示
+        this.TabPanelDOMList.forEach(panel =>
+        {
+            panel.classList.toggle('active', panel.dataset.tab === tabID);
+        });
+
+        // 触发回调
+        if (typeof this.OnTabChangeCallback === 'function')
+        {
+            this.OnTabChangeCallback(tabID);
+        }
+    }
+
+    //外部手动获取当前tab
+    GetCurrentTabID()
+    {
+        return this.CurrentTabID;
+    }
+
+    // 外部手动切换
+    SetCurrentTab(tabID)
+    {
+        this.SwitchTab(tabID);
+    }
+}
+
+class ChartPictureInfoControl
+{
+    constructor(config)
+    {
+        this.DivDialog = null;
+        // 控件DOM
+        this.StockNameDOM=null;
+        this.PeriodDOM=null;
+        this.ClassNameDOM=null;
+        this.WindowDOM=null;
+
+        this.CSSSelectorConfig=
+        {
+            StockNameDOM:null,       
+            PeriodDOM:null,   
+            ClassNameDOM:null, 
+            WindowDOM:null,
+        }
+
+        if(config?.CSSSelector)
+        {
+            const item = config.CSSSelector;
+            const dest = this.CSSSelectorConfig;
+            if(item.StockNameDOM) dest.StockNameDOM = item.StockNameDOM;
+            dest.PeriodDOM = item.PeriodDOM;
+            dest.ClassNameDOM = item.ClassNameDOM;
+            dest.WindowDOM = item.WindowDOM;
+        }
+    }
+
+    BindControl(domDialog)
+    {
+        this.DivDialog = domDialog;
+        const cfg = this.CSSSelectorConfig;
+        this.StockNameDOM = domDialog.querySelector(cfg.StockNameDOM);
+        this.PeriodDOM = domDialog.querySelector(cfg.PeriodDOM);
+        this.ClassNameDOM = domDialog.querySelector(cfg.ClassNameDOM);
+        this.WindowDOM = domDialog.querySelector(cfg.WindowDOM);
+        // 纯文本，无输入事件绑定
+    }
+
+    SetChartPicture(chart)
+    {
+        if (!chart) return;
+
+        if (this.StockNameDOM) this.StockNameDOM.textContent = chart.Symbol ?? "";
+        if (this.PeriodDOM) this.PeriodDOM.textContent = ChartData.GetPeriodName(chart.Period);
+        if (this.ClassNameDOM) this.ClassNameDOM.textContent = chart.ClassName ?? "";
+        if (this.WindowDOM) this.WindowDOM.textContent = chart.Frame.Identify ?? "";
+    }
+}
+
+class PointControl
+{
+    constructor(config)
+    {
+        this.DivDialog = null;
+        // 控件DOM
+        this.RowDOM=null;
+        this.ValueInput=null;
+        this.XInput=null;
+        this.DateDOM=null;
+        this.TimeDOM=null;
+
+        this.ChartClassName=null;
+        this.Period=null;
+
+        this.InputConfig={ X:{ Dec:0, Step:1 }, Y:{ Dec:2, Step:0.01 } };
+
+        this.OnPointChangeCallback = null;
+        this.GetKItemCallback=null;
+
+        this.CSSSelectorConfig=
+        {
+            RowDOM:null,       //{ CSS: ".js-point-row", DataIndex: 0 },
+            ValueInput:null,   //".js-point-price",
+            XInput:null,       //".js-point-date-text",
+            DateDOM:null,
+            TimeDOM:null,
+        }
+
+        if(config?.CSSSelector)
+        {
+            const item = config.CSSSelector;
+            const dest = this.CSSSelectorConfig;
+            if(item.RowDOM) dest.RowDOM = {...dest.RowDOM, ...item.RowDOM};
+            dest.ValueInput = item.ValueInput;
+            dest.XInput = item.XInput;
+            dest.TimeDOM = item.TimeDOM;
+            dest.DateDOM = item.DateDOM;
+        }
+    }
+
+    BindControl(domDialog)
+    {
+        this.DivDialog = domDialog;
+        const {RowDOM} = this.CSSSelectorConfig;
+        // 拼接选择器：.js-point-row[data-index="0"]
+        const rowSelector = `${RowDOM.CSS}[data-index="${RowDOM.DataIndex}"]`;
+        this.RowDOM = domDialog.querySelector(rowSelector);
+        if (!this.RowDOM) return;
+        
+        const row = this.RowDOM;
+        this.ValueInput = row.querySelector(this.CSSSelectorConfig.ValueInput);
+        this.XInput = row.querySelector(this.CSSSelectorConfig.XInput);
+        this.TimeDOM = row.querySelector(this.CSSSelectorConfig.TimeDOM);
+        this.DateDOM = row.querySelector(this.CSSSelectorConfig.DateDOM);
+
+        this.ValueInput.addEventListener('input', () => { this.OnPointChange(); });
+        this.ValueInput.addEventListener('wheel', (e) => 
+        {
+            e.preventDefault();
+            var config=this.InputConfig.Y;
+            const step = config.Step;
+            let val = Number(this.ValueInput.value || 0);
+            if (e.deltaY < 0) val += step;
+            else val -= step;
+            this.ValueInput.value = val.toFixed(config.Dec);
+            this.OnPointChange();
+        });
+
+        this.XInput.addEventListener('input', () => 
+        { 
+            this.OnPointChange(); 
+            this.UpdateDateTime();
+        });
+        this.XInput.addEventListener('wheel', (e) => 
+        {
+            e.preventDefault();
+            var config=this.InputConfig.X;
+            const step = config.Step;
+            let val = Number(this.XInput.value || 0);
+            if (e.deltaY < 0) val += step;
+            else val -= step;
+            this.XInput.value = val.toFixed(config.Dec);
+            this.OnPointChange();
+            this.UpdateDateTime();
+        });
+    }
+
+    SetYValue(value)
+    {
+        var config=this.InputConfig.Y;
+        this.ValueInput.value=value.toFixed(config.Dec);
+    }
+
+    SetXValue(value)
+    {
+        var config=this.InputConfig.X;
+        this.XInput.value=value.toFixed(config.Dec);
+        this.UpdateDateTime();
+    }
+
+    SetChartInfo(data)
+    {
+        this.ChartClassName=data.ClassName;
+        this.Period=data.Period;
+        if (this.ChartClassName=="ChartDrawAnchoredText")  this.InputConfig={ X:{ Dec:2, Step:0.01 }, Y:{ Dec:2, Step:0.01 } };
+        else this.InputConfig={ X:{ Dec:0, Step:1 }, Y:{ Dec:2, Step:0.01 } };
+    }
+
+    Reset()
+    {
+        this.ChartClassName=null;
+        this.Period=null;
+        this.InputConfig={ X:{ Dec:0, Step:1 }, Y:{ Dec:2, Step:0.01 } };
+    }
+
+    ShowRow(bShow)
+    {
+        this.RowDOM.style.display=bShow===true?null:"none";
+    }
+
+    OnPointChange()
+    {
+        var yValue=Number(this.ValueInput.value);
+        var xValue=Number(this.XInput.value);
+        var index=this.CSSSelectorConfig.RowDOM.DataIndex;
+        if (this.OnPointChangeCallback) this.OnPointChangeCallback( {Index:index, XValue:xValue, YValue:yValue});
+    }
+
+    UpdateDateTime()
+    {
+        var xValue=Number(this.XInput.value);
+        var datetime={ Date:null, Time:null };
+        if (this.ChartClassName=="ChartDrawAnchoredText")
+        {
+
+        }
+        else
+        {
+            var kItem=null;
+            if (this.GetKItemCallback) kItem=this.GetKItemCallback(xValue);
+            if (kItem)
+            {
+                datetime.Date=kItem.Date;
+                if (IFrameSplitOperator.IsNumber(kItem.Time)) datetime.Time=kItem.Time;
+            }
+        }
+        
+        var date="----/----", time="--:--";
+        if (IFrameSplitOperator.IsNumber(datetime.Date)) date=IFrameSplitOperator.FormatDateString(datetime.Date,"YYYY-MM-DD");
+        if (IFrameSplitOperator.IsNumber(datetime.Time)) time=IFrameSplitOperator.FormatTimeString(datetime.Time,"HH:MM");
+
+        this.DateDOM.textContent = date;
+        this.TimeDOM.textContent = time;
+    }
+
+}
+
+//警告线设置
+class JSDialogAlertSetting extends IJSDialogAdvancedSetting
+{
+    static CLASS_NAME="JSDialogAlertSetting";
+
+    constructor()
+    {
+        super();
+
+        this.ClassName=JSDialogAlertSetting.CLASS_NAME;
+        this.ValueInput=null;
+        this.NameInput=null;
+        this.ValueTypeDOM=null;
+        this.CompareTypeDOM=null;
+
+        //线段颜色
+        this.LineColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-line-color",
+                ColorButton:".js-line-color-btn",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+            }
+        });
+ 
+        this.FrameID=-1;
+        this.Type=0;    //0=创建 1=修改
+        this.AryIndex=[];   //{ Type:0=K线|1=指标,  ID:"指标ID", Name:"指标名称", ValueName:"数据名称" }, //Compare:{ Type:, Value: }
+    }
+
+    
+
+    GetTemplateHtml()
+    {
+        var html = `
+        <div class="UMyChart_AlertSetting_Dialog_Div">
+            <div class="UMyChart_DrawTool_Advanced_Title_Div js-title">
+                <span class="UMyChart_DrawTool_Advanced_Name_Div js-title-name">预警线设置</span>
+                <span class="UMyChart_DrawTool_Advanced_Close_Div js-close">×</span>
+            </div>
+            <div class="UMyChart_DrawTool_Advanced_Content_Wrap">
+                <div class="UMyChart_DrawTool_Advanced_Row">
+                    <div class="UMyChart_AlertSetting_Label">名字</div>
+                    <input class="UMyChart_AlertSetting_Name_Input js-name" type="text" placeholder="线段名称默认为空"/>
+                </div>
+                <div class="UMyChart_DrawTool_Advanced_Row">
+                    <label class="UMyChart_AlertSetting_Label">线段</label>
+                    <div class="UMyChart_AlertSetting_Color_Wrap">
+                        <input type="color" class="UMyChart_AlertSetting_Color_Picker js-line-color" value="#FFA500"/>
+                        <button type="button" class="UMyChart_AlertSetting_Color_Btn js-line-color-btn" title="选择线段颜色">
+                            <span class="UMyChart_AlertSetting_Color_Preview" style="background:#FFA500;"></span>
+                            <span class="UMyChart_AlertSetting_Color_Text">橙色</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="UMyChart_DrawTool_Advanced_Row">
+                    <div class="UMyChart_AlertSetting_Label">条件</div>
+                    <select class="UMyChart_AlertSetting_Select js-value-type" name="value-type">
+                        <option>价格</option>
+                    </select>
+                    <select class="UMyChart_AlertSetting_Select js-compare-type" name="compare-type">
+                        <option value=${JSCHART_WARINGLINE_ID.CROSSING}>穿越</option>
+                        <option value=${JSCHART_WARINGLINE_ID.CROSSING_UP}>上穿</option>
+                        <option value=${JSCHART_WARINGLINE_ID.CROSSING_DOWN}>下穿</option>
+                        <option value=${JSCHART_WARINGLINE_ID.GREATER_THAN}>大于</option>
+                        <option value=${JSCHART_WARINGLINE_ID.LESS_THAN}>小于</option>
+                        <!--
+                        <option value=${JSCHART_WARINGLINE_ID.ENTERING_CHANNEL}>进入通道</option>
+                        <option value=${JSCHART_WARINGLINE_ID.EXITING_CHANNEL}>离开通道</option>
+                        <option value=${JSCHART_WARINGLINE_ID.INSIDE_CHANNEL}>在通道内</option>
+                        <option value=${JSCHART_WARINGLINE_ID.OUTSIDE_CHANNEL}>在通道外</option>
+                        -->
+                        <option value=${JSCHART_WARINGLINE_ID.MOVING_UP}>上涨</option>
+                        <option value=${JSCHART_WARINGLINE_ID.MOVING_DOWN}>下跌</option>
+                        <option value=${JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT}>涨幅超过百分比</option>
+                        <option value=${JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT}>跌幅超过百分比</option>
+                    </select>
+                </div>
+                
+                <div class="UMyChart_DrawTool_Advanced_Row">
+                    <div class="UMyChart_AlertSetting_Label"></div>
+                    <select class="UMyChart_AlertSetting_Select js-value-type">
+                        <option>数值</option>
+                    </select>
+                    <div class="UMyChart_AlertSetting_ValueInput_Wrap">
+                        <input class="UMyChart_AlertSetting_Value_Input js-value" type="number" step="0.01"/>
+                        <div class="UMyChart_AlertSetting_ValueBtn_Group">
+                            <button class="UMyChart_AlertSetting_Value_Btn Up">▲</button>
+                            <button class="UMyChart_AlertSetting_Value_Btn Down">▼</button>
+                        </div>
+                    </div>
+                </div>
+                <!--
+                <div class="UMyChart_DrawTool_Advanced_Row">
+                    <div class="UMyChart_AlertSetting_Label">触发模式</div>
+                    <select class="UMyChart_AlertSetting_Select js-trigger">
+                        <option value="once">Only Once</option>
+                        <option value="every">Every Time</option>
+                    </select>
+                </div>
+                <div class="UMyChart_DrawTool_Advanced_Row">
+                    <label class="UMyChart_AlertSetting_Label">有效期</label>
+                    <select class="UMyChart_AlertSetting_Select js-expire">
+                        <option>Open-ended alert</option>
+                    </select>
+                </div>
+                -->
+            </div>
+            <div class="UMyChart_AlertSetting_Footer_Div">
+                <button class="UMyChart_AlertSetting_Btn_Cancel js-cancel">取消</button>
+                <button class="UMyChart_AlertSetting_Btn_Create js-modify">保存</button>
+                <button class="UMyChart_AlertSetting_Btn_Create js-create">创建</button>
+            </div>
+        </div>`;
+
+        return html;
+    }
+
+    BindControl()
+    {
+        //按钮
+        this.ModifyButton=this.DivDialog.querySelector(".js-modify");
+        this.CreateButton=this.DivDialog.querySelector(".js-create");
+
+        this.DivDialog.querySelector(".js-close").onclick = ()=>{ this.Close(); };
+        this.DivDialog.querySelector(".js-cancel").onclick = ()=>{ this.Cancel(); };
+        this.ModifyButton.onclick = ()=>{ this.ModifyWarningLine(); };
+        this.CreateButton.onclick = ()=>{ this.CreateWarningLine(); };
+
+
+        
+        this.IndexDOM=this.DivDialog.querySelector(".js-value-type");
+        this.CompareTypeDOM=this.DivDialog.querySelector(".js-compare-type");
+        this.NameInput=this.DivDialog.querySelector(".js-name");
+
+        this.NameInput.addEventListener("change", ()=>
+        { 
+            this.ClearDelayTimer();
+            var strName = String(this.NameInput.value);
+            this.ModifyLineName(strName); 
+        })
+
+        this.NameInput.addEventListener('input', ()=>{ this.DelayModifyLineName();});
+        this.CompareTypeDOM.addEventListener("change", (e)=>{ this.ModifyCompareType(e); })
+
+        // 数值加减箭头
+        this.ValueInput = this.DivDialog.querySelector(".js-value");
+
+        const btnUp = this.DivDialog.querySelector(".UMyChart_AlertSetting_Value_Btn.Up");
+        const btnDown = this.DivDialog.querySelector(".UMyChart_AlertSetting_Value_Btn.Down");
+        const step = 0.01;
+        btnUp.onclick = ()=>
+        {
+            let v = Number(this.ValueInput.value || 0);
+            this.ValueInput.value = (v + step).toFixed(2);
+            this.DelayModifyLineYValue();
+        };
+
+        btnDown.onclick = ()=>
+        {
+            let v = Number(this.ValueInput.value || 0);
+            this.ValueInput.value = (v - step).toFixed(2);
+            this.DelayModifyLineYValue()
+        };
+
+        this.ValueInput.addEventListener("change", ()=>
+        { 
+            this.ClearDelayTimer();
+            var yValue = parseFloat(this.ValueInput.value);
+            this.ModifyLineYValue(yValue); 
+        })
+
+        this.ValueInput.addEventListener('input', ()=>{ this.DelayModifyLineYValue();});
+        this.ValueInput.addEventListener('wheel', (e) => 
+        {
+            e.preventDefault(); // 阻止页面滚动
+            let v = Number(this.ValueInput.value || 0);
+            
+            if (e.deltaY < 0) v += step;    // 滚轮向上 +
+            else v -= step;  //// 滚轮向下 -
+            
+            this.ValueInput.value = v.toFixed(2);
+            this.DelayModifyLineYValue();
+        });
+
+
+        this.LineColorCtrl.BindControl(this.DivDialog);
+        this.LineColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyLineColor(color); }
+    }
+
+    SetModifySetting(data)
+    {
+        this.Type=1;
+        if (!data) return false;
+        if (!data.Chart) return false;
+
+        this.ChartPicture=data.Chart;
+        this.DataBackUp={ Name:null, Condition:{ Compare:null,Index:null } };
+
+        this.SetTitle(`修改预警线 [窗口序号:${this.ChartPicture.Frame.Identify}] [股票代码:${this.ChartPicture.Symbol}]`)
+        this.SetLineColor(this.ChartPicture.LineColor);
+        this.DataBackUp.LineColor=this.ChartPicture.LineColor;
+        var dec=GetfloatPrecision(this.ChartPicture.Symbol);  //小数位数
+
+        if (this.ChartPicture.Name) 
+        {
+            this.NameInput.value=this.ChartPicture.Name;
+            this.DataBackUp.Name=this.ChartPicture.Name;
+        }
+
+        var cond=this.ChartPicture.ConditionConfig;
+        if (cond.Compare)
+        {
+            var item=cond.Compare
+            if (item.Type===JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT || item.Type===JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT)
+            {
+                if (IFrameSplitOperator.IsNumber(item.DeltaValue)) this.ValueInput.value=(item.DeltaValue*100).toFixed(2);
+            }
+            else if (item.Type===JSCHART_WARINGLINE_ID.MOVING_UP || item.Type===JSCHART_WARINGLINE_ID.MOVING_DOWN)
+            {
+                if (IFrameSplitOperator.IsNumber(item.DeltaValue)) this.ValueInput.value=item.DeltaValue.toFixed(dec);
+            }
+            else
+            {
+                if (IFrameSplitOperator.IsNumber(item.Value)) this.ValueInput.value=item.Value.toFixed(dec);
+            }
+            this.CompareTypeDOM.value=item.Type;
+            this.DataBackUp.Condition.Compare=CloneData(item);
+        }
+
+        if (cond.Index)
+        {
+            var item=cond.Index;
+            var name=`${item.Name}-${item.ValueName}`;
+            var optionItem = new Option(name, 0);   //new Option(显示文本, value值)
+            this.IndexDOM.append(optionItem);
+            this.AryIndex.push(item);
+            this.DataBackUp.Condition.Index=CloneData(item);
+        }
+       
+        this.ModifyButton.style.display="";
+    }
+
+    SetCreateSetting(option)
+    {
+        this.Type=0;
+        this.FrameID=option.FrameID;
+        if (IFrameSplitOperator.IsNonEmptyArray(option.AryIndex)) this.AryIndex=option.AryIndex.slice();
+
+        this.SetTitle(`新建预警线 [窗口序号:${option.FrameID}]  [股票代码:${option.Stock.Symbol}]`);
+
+        var dec=GetfloatPrecision(option.Stock.Symbol);;  //小数位数
+
+        for(var i=0;i<this.AryIndex.length;++i)
+        {
+            var item=this.AryIndex[i];
+            var name=`${item.Name}-${item.ValueName}`;
+            var optionItem = new Option(name, i);   //new Option(显示文本, value值)
+            this.IndexDOM.append(optionItem);
+        }
+
+        if (option.Compare)
+        {
+            if (IFrameSplitOperator.IsNumber(option.Compare.Value)) this.ValueInput.value=option.Compare.Value.toFixed(dec);
+        }
+
+        var lineColor=g_JSChartResource.DrawPicture.LineColor[0];
+        if (option.Color) lineColor=option.Color;
+        
+        this.SetLineColor(lineColor);
+
+        this.CreateButton.style.display="";
+    }
+
+    Show(x, y, option)
+    {
+        if(!this.DivDialog) this.Create();
+
+        this.IndexDOM.innerHTML="";
+        this.AryIndex=[];
+        this.ChartPicture=null;
+        this.NameInput.value=null;
+        this.ValueInput.value=null;
+        this.CompareTypeDOM.value=JSCHART_WARINGLINE_ID.CROSSING;
+        this.ModifyButton.style.display="none";
+        this.CreateButton.style.display="none";
+        
+
+        if (option)
+        {
+            if (option.Type===1)
+            {
+                this.SetModifySetting(option);
+            }
+            else
+            {
+                this.SetCreateSetting(option);
+            }
+        }
+
+        // 回填默认值
+        if(option)
+        {
+            if(option.value !== undefined) this.DivDialog.querySelector(".js-value").value = option.value;
+            if(option.trigger === "once") this.DivDialog.querySelector(".js-trigger").value = "once";
+            else if(option.trigger === "every") this.DivDialog.querySelector(".js-trigger").value = "every";
+        }
+
+        this.DivDialog.style.visibility = "visible";
+        this.DivDialog.style.left = (x || 300) + "px";
+        this.DivDialog.style.top = (y || 150) + "px";
+    }
+
+    Close()
+    {
+        this.ChartPicture=null;
+        this.DataBackUp=null;
+        this.ClearDelayTimer();
+        this.Hidden();
+    }
+
+    //创建预警线
+    CreateWarningLine()
+    {
+        var value=Number(this.ValueInput.value);
+        var id=Number(this.IndexDOM.value);
+        var index=this.AryIndex[id];
+        var compareType=Number(this.CompareTypeDOM.value);
+        var color=this.LineColorCtrl.GetColor();
+        var name=this.NameInput.value;
+       
+        //条件配置
+        var condition=
+        { 
+            Index:index, 
+            Compare:{ Type:compareType, Value:null, DeltaValue:null }
+        };  
+        
+        var bUpdateValue=false;
+        switch (compareType)
+        {
+            case JSCHART_WARINGLINE_ID.MOVING_UP:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN:
+                condition.Compare.DeltaValue = value;
+                bUpdateValue=true;
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
+                // 界面输入百分比，内部存小数
+                condition.Compare.DeltaValue = value / 100;
+                bUpdateValue=true;
+                break;
+            default:
+                // CROSSING / CROSSING_UP / CROSSING_DOWN / GREATER_THAN / LESS_THAN
+                condition.Compare.Value = value;
+                break;
+        }
+
+        var drawPicture=
+        { 
+            Name:name,
+            ClassName:"ChartDrawWarningLine",
+            LineColor:color,             
+            Value:[ { XValue:0, YValue:value, DeltaValue:null } ],    
+            FrameID:this.FrameID,
+            Condition:condition,
+        };
+
+        if (this.HQChart)
+        {
+            var picture=this.HQChart.AddChartDrawPicture(drawPicture, { Save:true });
+            if (bUpdateValue && picture) picture.UpdateConditionValue();
+            this.HQChart.Draw();
+        }
+
+        this.Close();
+    }
+
+    //修改预警线
+    ModifyWarningLine()
+    {
+        this.Save();
+        this.Close();
+    }
+
+    Cancel()
+    {
+        if (this.Type===1 && this.ChartPicture && this.DataBackUp) //还原
+        {
+            this.ChartPicture.Name=this.DataBackUp.Name;
+            this.ChartPicture.LineColor=this.DataBackUp.LineColor;
+            this.ChartPicture.ConditionConfig.Compare=this.DataBackUp.Condition.Compare;
+            this.ChartPicture.ConditionConfig.Index=this.DataBackUp.Condition.Index;
+            this.ChartPicture.Value[0].YValue=this.DataBackUp.Condition.Compare.Value;
+            this.ChartPicture.ValueToPoint(); 
+
+            this.HQChart.Draw();
+        }
+
+        this.Close();
+    }
+
+    GetColorName(color)
+    {
+        if (IChartDrawPicture.IsHexColor(color)) return color;
+        
+        return IChartDrawPicture.RGBToHex(color);
+    }
+
+    SetLineColor(color)
+    {
+        this.LineColorCtrl.SetColor(color);
+    }
+
+    ModifyLineColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color);
+
+        this.ChartPicture.LineColor=color;
+        this.HQChart.DrawDynamicInfo();
+    }
+
+    ModifyLineYValue(yValue)
+    {
+        if (!IFrameSplitOperator.IsNumber(yValue)) return;
+        if (this.Type!==1) return;
+        if (!this.ChartPicture || !this.ChartPicture.ConditionConfig) return;
+        var compare=this.ChartPicture.ConditionConfig.Compare;
+        var index=this.ChartPicture.ConditionConfig.Index;
+        if (!compare ||!index) return;
+        if (index.Type!==0 && index.Type!==1)  return;
+        
+        var compareType=compare.Type;
+        switch(compareType)
+        {
+            case JSCHART_WARINGLINE_ID.MOVING_UP:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN:
+                compare.DeltaValue=yValue;
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
+                compare.DeltaValue=yValue/100;
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            default:
+                compare.Value=yValue;
+                this.ChartPicture.Value[0].YValue=yValue;
+                this.ChartPicture.ValueToPoint(); 
+                this.HQChart.Draw();
+                break;
+        }
+    }
+
+    UpdateConditionValue(index)
+    {
+        if (index.Type===1)
+        {
+            var chart=this.GetCurrnetIndexChart();
+            this.ChartPicture.UpdateChartIndexConditionValue(chart);
+        }
+        else if (index.Type===0)
+        {
+            this.ChartPicture.UpdateKLineConditionValue();
+        }
+    }
+
+    //获取指标图形实例
+    GetCurrnetIndexChart()
+    {
+        var id=Number(this.IndexDOM.value);
+        var index=this.AryIndex[id];
+        if (!index || index.Type!==1) return null;
+
+        for(let i=0;i<this.HQChart.ChartPaint.length;++i)
+        {
+            var item=this.HQChart.ChartPaint[i];
+            if (item.ChartFrame.Identify!=index.WindowIndex) continue;
+            if (item.IndexID===index.ID && item.Name===index.ValueID) return item;
+        }
+
+        return null;
+    }
+
+    DelayModifyLineYValue()
+    {
+        this.ClearDelayTimer();
+        this.InputDelay.Timer = setTimeout(() => 
+        {
+            var yValue = Number(this.ValueInput.value);
+            this.ModifyLineYValue(yValue);
+        }, this.InputDelay.Delay);
+    }
+
+    ModifyLineName(name)
+    {
+        if (!this.ChartPicture) return;
+        
+        if (IFrameSplitOperator.IsString(name)) this.ChartPicture.Name=name;
+        else this.ChartPicture.Name=null;
+    }
+
+    DelayModifyLineName()
+    {
+        clearTimeout(this.InputDelay.Timer);
+        this.InputDelay.Timer = setTimeout(() => 
+        {
+            var strName = String(this.NameInput.value);
+            this.ModifyLineName(strName);
+        }, this.InputDelay.Delay);
+    }
+
+   
+
+    ModifyCompareType(e)
+    {
+        const value = Number(e.target.value);   
+        if (this.Type!==1) return;
+        if (!this.ChartPicture || !this.ChartPicture.ConditionConfig) return;
+
+        var dec=GetfloatPrecision(this.ChartPicture.Symbol);  //小数位数
+        var compare=this.ChartPicture.ConditionConfig.Compare;
+        var index=this.ChartPicture.ConditionConfig.Index;
+        compare.Type=value;
+        switch(value)
+        {
+            case JSCHART_WARINGLINE_ID.MOVING_UP:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN:
+                compare.DeltaValue=0;
+                this.ValueInput.value=compare.DeltaValue.toFixed(dec);
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            case JSCHART_WARINGLINE_ID.MOVING_UP_PERCENT:
+            case JSCHART_WARINGLINE_ID.MOVING_DOWN_PERCENT:
+                compare.DeltaValue=0;
+                this.ValueInput.value=compare.DeltaValue.toFixed(2);
+                this.UpdateConditionValue(index);
+                this.HQChart.Draw();
+                break;
+            case JSCHART_WARINGLINE_ID.CROSSING:
+            case JSCHART_WARINGLINE_ID.CROSSING_UP:
+            case JSCHART_WARINGLINE_ID.CROSSING_DOWN:
+            case JSCHART_WARINGLINE_ID.GREATER_THAN:
+            case JSCHART_WARINGLINE_ID.LESS_THAN:
+                this.ValueInput.value=compare.Value.toFixed(dec);
+                this.ChartPicture.Value[0].YValue=compare.Value;
+                this.ChartPicture.ValueToPoint(); 
+                this.HQChart.Draw();
+                break;
+        }
+    }
+}
+
+////////////////////////////////////////////////////////////////////////
+// 文本设置
+// ChartDrawPictureText, ChartDrawAnchoredText, ChartDrawNote
+//
+///////////////////////////////////////////////////////////////////////
+class JSDialogTextSetting extends IJSDialogAdvancedSetting
+{
+    static CLASS_NAME="JSDialogTextSetting";
+
+    static CHART_ATTRIBUTE=new Map
+    ([
+        ["ChartDrawPriceNote", { ClassName:"ChartDrawPriceNote", Attr:{ Font:true, Text:false, TextColor:true, LineColor:true, BGColor:true, BorderColor:true, IconColor:false }} ],
+        ["ChartDrawPriceLabel", { ClassName:"ChartDrawPriceLabel", Attr:{ Font:true, Text:false, TextColor:true, LineColor:false, BGColor:true, BorderColor:true, IconColor:false }} ],
+        ["ChartDrawPictureText", { ClassName:"ChartDrawPictureText", Attr:{ Font:true, Text:true, TextColor:true, LineColor:false, BGColor:false, BorderColor:false, IconColor:false }} ],
+        ["ChartDrawAnchoredText", { ClassName:"ChartDrawAnchoredText", Attr:{ Font:true, Text:true, TextColor:true, LineColor:false, BGColor:true, BorderColor:true, IconColor:false }} ],
+        ["ChartDrawNote", { ClassName:"ChartDrawNote", Attr:{ Font:true, Text:true, TextColor:true, LineColor:false, BGColor:true, BorderColor:true, IconColor:true }} ],
+    ]);
+
+    constructor()
+    {
+        super();
+
+        this.ClassName=JSDialogTextSetting.CLASS_NAME;
+
+        //tab
+        this.TabControl=new TabControl(
+        {
+            CSSSelector:
+            {
+                TabDOMList: ".js-tab",
+                TabPanelDOMList: ".js-tab-panel"
+            }
+        });
+
+        //文字颜色
+        this.TextColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-text-color-picker",
+                ColorButton:".js-text-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+                AlphaPicker:".js-text-alpha-picker",
+                AlphaTextDOM:".js-text-alpha-text"
+            }
+        });
+
+        //背景色
+        this.BGColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-bg-color-picker",
+                ColorButton:".js-bg-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+                Checkbox:".js-has-bg",
+                AlphaPicker:".js-bg-alpha-picker",
+                AlphaTextDOM:".js-bg-alpha-text"
+            }
+        });
+        this.BGColorRowDOM=null;
+
+        //边框色
+        this.BorderColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-border-color-picker",
+                ColorButton:".js-border-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+                Checkbox:".js-has-border",
+                AlphaPicker:".js-border-alpha-picker",
+                AlphaTextDOM:".js-border-alpha-text"
+            }
+        });
+        this.BorderColorRowDOM=null;
+
+        this.TextInput=null;
+        this.TextRowDOM=null;
+
+        //字体设置
+        this.FontCtrl=new FontControl(
+        {
+            CSSSelector:
+            {
+                FontFamily: ".js-font-family",
+                FontSize: ".js-font-size",
+                BoldBtn: ".js-bold",
+                ItalicBtn: ".js-italic"
+            }
+        })
+
+        //图标
+        this.IconColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-icon-color-picker",
+                ColorButton:".js-icon-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+            }
+        });
+
+        this.IconSizeSelect = null;
+        this.IconRowDOM=null;
+
+        this.LineColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-line-color-picker",
+                ColorButton:".js-line-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+                AlphaPicker:".js-line-alpha-picker",
+                AlphaTextDOM:".js-line-alpha-text"
+            }
+        });
+        this.LineRowDOM=null;
+
+        //坐标
+        this.AryPointCtrl=
+        [
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 0 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 1 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 2 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 3 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 4 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 5 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+        ];
+
+
+        this.ChartInfoCtrl=new ChartPictureInfoControl(
+        {
+            CSSSelector: 
+            {
+                StockNameDOM: ".js-info-stock",
+                PeriodDOM: ".js-info-period",
+                ClassNameDOM: ".js-info-name",
+                WindowDOM: ".js-info-window"
+            }
+        });
+    }
+
+    GetTemplateHtml()
+    {
+        // 这里只放通达信风格面板html（你要的：只要tab下面内容，通达信灰白传统样式）
+        return `
+           <div class="UMyChart_TextSetting_Dialog_Div">
+                <div class="UMyChart_DrawTool_Advanced_Title_Div js-title">
+                    <span class="UMyChart_DrawTool_Advanced_Name_Div js-title-name">文字设置</span>
+                    <span class="UMyChart_DrawTool_Advanced_Close_Div js-close">×</span>
+                </div>
+                <!-- Tab 栏 -->
+                <div class="UMyChart_DrawTool_Tab_Bar">
+                    <div class="UMyChart_DrawTool_Tab js-tab active" data-tab="style">样式</div>
+                    <div class="UMyChart_DrawTool_Tab js-tab" data-tab="point">坐标</div>
+                    <div class="UMyChart_DrawTool_Tab js-tab" data-tab="info">信息</div>
+                </div>
+
+                <div class="UMyChart_DrawTool_Advanced_Content_Wrap">
+                    <!-- Tab1：风格 -->
+                    <div class="UMyChart_DrawTool_TabPanel js-tab-panel active" data-tab="style">
+                        <!-- 颜色 + 字号 + 粗斜 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row">
+                            <div class="UMyChart_AlertSetting_Label">文字颜色</div>
+                            <div class="UMyChart_AlertSetting_Color_Wrap">
+                                <input type="color" class="UMyChart_AlertSetting_Color_Picker js-text-color-picker" value="#000000"/>
+                                <button type="button" class="UMyChart_AlertSetting_Color_Btn js-text-color" title="选择文字颜色">
+                                    <span class="UMyChart_AlertSetting_Color_Preview" style="background:#000000;"></span>
+                                    <span class="UMyChart_AlertSetting_Color_Text">黑色</span>
+                                </button>
+
+                                <!-- 透明度滑块 + 文字 -->
+                                <span class="UMyChart_DrawTool_Alpha_Label">透明度</span>
+                                <span class="UMyChart_DrawTool_Alpha_Text js-text-alpha-text">30%</span>
+                                <input type="range" class="UMyChart_DrawTool_Alpha_Picker js-text-alpha-picker" min="0" max="1" step="0.01" value="0.3">
+                            </div>
+                        </div>
+                        <div class="UMyChart_DrawTool_Advanced_Row">
+                            <div class="UMyChart_AlertSetting_Label">字体</div>
+                            <!-- 新增字体下拉框 -->
+                            <select class="UMyChart_AlertSetting_Select js-font-family">
+                                <option value="Microsoft YaHei">微软雅黑</option>
+                                <option value="SimSun">宋体</option>
+                                <option value="SimHei">黑体</option>
+                                <option value="KaiTi">楷体</option>
+                                <option value="Arial">Arial</option>
+                                <option value="Courier New">Courier New</option>
+                            </select>
+                            <select class="UMyChart_DrawTool_Advanced_FontSize_Select js-font-size">
+                                <option value="10">10</option>
+                                <option value="12">12</option>
+                                <option value="14" selected>14</option>
+                                <option value="16">16</option>
+                                <option value="18">18</option>
+                                <option value="20">20</option>
+                                <option value="22">22</option>
+                                <option value="24">24</option>
+                                <option value="26">26</option>
+                                <option value="28">28</option>
+                                <option value="30">30</option>
+                            </select>
+                            <div class="UMyChart_AlertSetting_StyleBtn_Wrap">
+                                <button class="UMyChart_TextSetting_StyleBtn js-bold">B</button>
+                                <button class="UMyChart_TextSetting_StyleBtn js-italic">I</button>
+                            </div>
+                        </div>
+
+                        <!-- 文本输入框 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-text-row">
+                            <div class="UMyChart_AlertSetting_Label">文本</div>
+                            <textarea class="UMyChart_TextSetting_Textarea js-text-content" placeholder="输入文字"></textarea>
+                        </div>
+
+                        <!-- 背景 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-bg-row">
+                            <div class="UMyChart_AlertSetting_Label">背景颜色</div>
+                            <label class="UMyChart_TextSetting_CheckLabel">
+                                <input type="checkbox" class="js-has-bg"> 开启
+                            </label>
+                            <div class="UMyChart_AlertSetting_Color_Wrap">
+                                <input type="color" class="UMyChart_AlertSetting_Color_Picker js-bg-color-picker" value="#ffffff"/>
+                                <button type="button" class="UMyChart_AlertSetting_Color_Btn js-bg-color" title="选择背景颜色">
+                                    <span class="UMyChart_AlertSetting_Color_Preview" style="background:#ffffff;"></span>
+                                    <span class="UMyChart_AlertSetting_Color_Text">白色</span>
+                                </button>
+                                <!-- 透明度滑块 + 文字 -->
+                                <span class="UMyChart_DrawTool_Alpha_Label">透明度</span>
+                                <span class="UMyChart_DrawTool_Alpha_Text js-bg-alpha-text">30%</span>
+                                <input type="range" class="UMyChart_DrawTool_Alpha_Picker js-bg-alpha-picker" min="0" max="1" step="0.01" value="0.3">
+                            </div>
+                        </div>
+                        <!-- 边框 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-border-row">
+                            <div class="UMyChart_AlertSetting_Label">边框颜色</div>
+                            <label class="UMyChart_TextSetting_CheckLabel">
+                                <input type="checkbox" class="js-has-border"> 开启
+                            </label>
+                            <div class="UMyChart_AlertSetting_Color_Wrap">
+                                <input type="color" class="UMyChart_AlertSetting_Color_Picker js-border-color-picker" value="#000000"/>
+                                <button type="button" class="UMyChart_AlertSetting_Color_Btn js-border-color" title="选择边框颜色">
+                                    <span class="UMyChart_AlertSetting_Color_Preview" style="background:#000000;"></span>
+                                    <span class="UMyChart_AlertSetting_Color_Text">黑色</span>
+                                </button>
+                                <!-- 透明度滑块 + 数值 -->
+                                <span class="UMyChart_DrawTool_Alpha_Label">透明度</span>
+                                <span class="UMyChart_DrawTool_Alpha_Text js-border-alpha-text">30%</span>
+                                <input type="range" class="UMyChart_DrawTool_Alpha_Picker js-border-alpha-picker" min="0" max="1" step="0.01" value="0.3">
+                            </div>
+                        </div>
+
+                        <!-- 图标 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-icon-row">
+                            <div class="UMyChart_AlertSetting_Label">图标</div>
+                            <div class="UMyChart_TextSetting_IconSize_Wrap">
+                                <div class="UMyChart_AlertSetting_Color_Wrap">
+                                    <input type="color" class="UMyChart_AlertSetting_Color_Picker js-icon-color-picker" value="#000000"/>
+                                    <button type="button" class="UMyChart_AlertSetting_Color_Btn js-icon-color" title="选择图标颜色">
+                                        <span class="UMyChart_AlertSetting_Color_Preview" style="background:#000000;"></span>
+                                        <span class="UMyChart_AlertSetting_Color_Text">黑色</span>
+                                    </button>
+                                </div>
+                                <!-- 新增：图标大小下拉 -->
+                                <select class="UMyChart_DrawTool_Advanced_FontSize_Select js-icon-size" style="margin-left:8px;">
+                                    <option value="22">22</option>
+                                    <option value="26">26</option>
+                                    <option value="32">32</option>
+                                    <option value="34">34</option>
+                                    <option value="36">36</option>
+                                    <option value="38">38</option>
+                                    <option value="40">40</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 线段设置 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-line-row">
+                            <div class="UMyChart_AlertSetting_Label">线段颜色</div>
+                            <div class="UMyChart_TextSetting_Line_Wrap">
+                                <div class="UMyChart_AlertSetting_Color_Wrap">
+                                    <input type="color" class="UMyChart_AlertSetting_Color_Picker js-line-color-picker" value="#000000"/>
+                                    <button type="button" class="UMyChart_AlertSetting_Color_Btn js-line-color" title="选择线段颜色">
+                                        <span class="UMyChart_AlertSetting_Color_Preview" style="background:#000000;"></span>
+                                        <span class="UMyChart_AlertSetting_Color_Text">黑色</span>
+                                    </button>
+                                    <!-- 透明度滑块 + 数值 -->
+                                    <span class="UMyChart_DrawTool_Alpha_Label">透明度</span>
+                                    <span class="UMyChart_DrawTool_Alpha_Text js-line-alpha-text">30%</span>
+                                    <input type="range" class="UMyChart_DrawTool_Alpha_Picker js-line-alpha-picker" min="0" max="1" step="0.01" value="0.3">
+                                </div>
+                                <!--
+                                <select class="UMyChart_DrawTool_Advanced_FontSize_Select js-line-width">
+                                    <option value="1">1</option>
+                                    <option value="2" selected>2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="8">8</option>
+                                </select>
+                                <select class="UMyChart_AlertSetting_Select js-line-style">
+                                    <option value="solid">实线</option>
+                                    <option value="dashed">虚线</option>
+                                    <option value="dotted">点线</option>
+                                    <option value="dashdot">点划线</option>
+                                </select>
+                                -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab2：坐标 -->
+                    <div class="UMyChart_DrawTool_TabPanel js-tab-panel" data-tab="point">
+                        <!-- 定位点0 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="0">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#1</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点1 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="1">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#2</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点2 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="2">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#3</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点3 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="3">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#4</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点4 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="4">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#5</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点5 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="5">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#6</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab3：信息 -->
+                    <div class="UMyChart_DrawTool_TabPanel js-tab-panel" data-tab="info">
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">股票</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-stock"></span>
+                            </div>
+                        </div>
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">周期</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-period"></span>
+                            </div>
+                        </div>
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">名称</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-name"></span>
+                            </div>
+                        </div>
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">窗口序号</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-window"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="UMyChart_AlertSetting_Footer_Div">
+                    <button class="UMyChart_AlertSetting_Btn_Cancel js-cancel">取消</button>
+                    <button class="UMyChart_AlertSetting_Btn_Create js-ok">确定</button>
+                </div>
+            </div>
+         </div>
+        `;
+    }
+
+    BindControl()
+    {
+        this.TabControl.BindControl(this.DivDialog);
+
+        this.TextColorCtrl.BindControl(this.DivDialog);
+        this.TextColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyTextColor(color); }
+
+        this.BGColorCtrl.BindControl(this.DivDialog);
+        this.BGColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyBGColor(color); }
+        this.BGColorRowDOM=this.DivDialog.querySelector(".js-bg-row");
+
+        this.BorderColorCtrl.BindControl(this.DivDialog);
+        this.BorderColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyBorderColor(color); }
+        this.BorderColorRowDOM=this.DivDialog.querySelector(".js-border-row");
+
+        this.IconColorCtrl.BindControl(this.DivDialog);
+        this.IconColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyIconColor(color); }
+        this.IconSizeSelect=this.DivDialog.querySelector(".js-icon-size");
+        this.IconSizeSelect.onchange=()=>{ var size=Number(this.IconSizeSelect.value); this.ModifyIconSize(size); }
+        this.IconRowDOM=this.DivDialog.querySelector(".js-icon-row");
+
+        this.FontCtrl.BindControl(this.DivDialog);
+        this.FontCtrl.OnFontChangeCallback=(font)=>{ this.ModifyTextFont(font); }
+
+        this.OkButton=this.DivDialog.querySelector(".js-ok");
+        this.OkButton.onclick = ()=>{ this.Ok(); };
+
+        this.TextInput=this.DivDialog.querySelector(".js-text-content");
+        this.TextRowDOM=this.DivDialog.querySelector(".js-text-row");
+
+        this.TextInput.addEventListener("change", ()=>
+        { 
+            this.ClearDelayTimer();
+            var text = this.TextInput.value;
+            this.ModifyText(text); 
+        })
+
+        this.TextInput.addEventListener('input', ()=>{ this.DelayModifyText();});
+
+
+        this.LineColorCtrl.BindControl(this.DivDialog);
+        this.LineColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyLineColor(color); };
+        this.LineRowDOM=this.DivDialog.querySelector(".js-line-row");
+
+        this.AryPointCtrl.forEach((item)=>
+        {
+            item.BindControl(this.DivDialog);
+            item.OnPointChangeCallback=(data)=>{ this.DelayModifyPointValue(data); }
+            item.GetKItemCallback=(data)=>{ return this.GetKItem(data); }
+        });
+
+        this.ChartInfoCtrl.BindControl(this.DivDialog);
+
+        this.DivDialog.querySelector(".js-close").onclick = ()=>{ this.Close(); };
+        this.DivDialog.querySelector(".js-cancel").onclick = ()=>{ this.Cancel(); };
+    }
+
+    Show(x, y, option)
+    {
+        if(!this.DivDialog) this.Create();
+
+        this.ChartPicture=null;
+        this.TextInput.value="";
+        this.DataBackUp=null;
+        this.AryPointCtrl.forEach((item)=>{ item.Reset();});
+        
+        if (option)
+        {
+            if (option.Type===1) this.SetModifySetting(option);
+            else return;
+        }
+
+        this.DivDialog.style.visibility = "visible";
+        this.DivDialog.style.left = (x || 300) + "px";
+        this.DivDialog.style.top = (y || 150) + "px";
+    }
+
+    GetKItem(index)
+    {
+        if (!IFrameSplitOperator.IsNumber(index) || index<0) return null;
+        if (!this.HQChart) return null;
+
+        var kData=this.HQChart.GetKData();
+        if (!kData || !IFrameSplitOperator.IsNonEmptyArray(kData.Data)) return datetime;
+
+        var kItem=kData.Data[index];
+
+        return kItem;
+    }
+
+    ModifyLineColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color);
+        
+        DrawToolHelper.SetLineColor(this.ChartPicture, color, { HQChart:this.HQChart, DrawDynamicInfo:true});
+    }
+
+    ModifyIconColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color); 
+
+        this.ChartPicture.LineColor=color;
+        this.HQChart.DrawDynamicInfo();
+    }
+
+    ModifyTextColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+
+        DrawToolHelper.SetTextColor(this.ChartPicture, color, { HQChart:this.HQChart, DrawDynamicInfo:true } );
+    }
+
+    ModifyBGColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color);
+
+        DrawToolHelper.SetBGColor(this.ChartPicture, color, { HQChart:this.HQChart, DrawDynamicInfo:true});
+        
+        this.HQChart.DrawDynamicInfo();
+    }
+
+    ModifyBorderColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color);
+
+        DrawToolHelper.SetBorderColor(this.ChartPicture, color, { HQChart:this.HQChart, DrawDynamicInfo:true });
+    }
+
+    DelayModifyText()
+    {
+        this.ClearDelayTimer();
+        this.InputDelay.Timer = setTimeout(() => 
+        {
+            var text=this.TextInput.value;
+            this.ModifyText(text);
+        }, this.InputDelay.Delay);
+    }
+
+    ModifyText(text)
+    {
+        if (!IFrameSplitOperator.IsString(text)) return;
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+
+        DrawToolHelper.SetText(this.ChartPicture, text, { HQChart:this.HQChart, DrawDynamicInfo:true });
+    }
+
+    ModifyTextFont(font)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+
+        if (["ChartDrawPictureText","ChartDrawAnchoredText","ChartDrawPriceLabel"].includes(this.ChartPicture.ClassName))
+        {
+            this.ChartPicture.FontOption.Family=font.FontFamily;
+            this.ChartPicture.FontOption.Size=font.FontSize;
+            this.ChartPicture.FontOption.Weight=font.IsBold?"bold":null;
+            this.ChartPicture.FontOption.Style=font.IsItalic?"italic":null;
+        }
+        else if (this.ChartPicture.ClassName=="ChartDrawNote")
+        {
+            this.ChartPicture.NoteFontOption.Family=font.FontFamily;
+            this.ChartPicture.NoteFontOption.Size=font.FontSize;
+            this.ChartPicture.NoteFontOption.Weight=font.IsBold?"bold":null;
+            this.ChartPicture.NoteFontOption.Style=font.IsItalic?"italic":null;
+        }
+        else
+        {
+            if (this.ChartPicture.Font==font.Text) return;
+            this.ChartPicture.Font=font.Text;
+        }
+        
+        this.HQChart.DrawDynamicInfo();
+    }
+
+    ModifyIconSize(size)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (this.ChartPicture.FontOption.Size==size) return;
+
+        this.ChartPicture.FontOption.Size=size;
+        this.HQChart.DrawDynamicInfo();
+    }
+
+    ModifyPointValue(data)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+
+        var index=data.Index;
+        var yValue=data.YValue;
+        var xValue=data.XValue;
+        if (!IFrameSplitOperator.IsNumber(yValue) || !IFrameSplitOperator.IsNumber(xValue)) return;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.ChartPicture.Value)) return;
+        if (index<0 || index>=this.ChartPicture.Value.length) return;
+
+        var item=this.ChartPicture.Value[index];
+        item.YValue=yValue;
+        item.XValue=xValue;
+        this.ChartPicture.ValueToPoint(); 
+        this.HQChart.Draw();
+    }
+
+    DelayModifyPointValue(data)
+    {
+        this.ClearDelayTimer();
+        this.InputDelay.Timer = setTimeout(() => 
+        {
+            this.ModifyPointValue(data);
+        }, this.InputDelay.Delay);
+    }
+
+    SetModifySetting(data)
+    {
+        this.Type=1;
+        if (!data) return false;
+        if (!data.Chart) return false;
+
+        this.ChartPicture=data.Chart;
+        this.DataBackUp={ Name:null };
+
+        var title="文字";
+        if (IFrameSplitOperator.IsString(this.ChartPicture.Description)) title=this.ChartPicture.Description;
+
+        this.SetTitle(`${title} - 高级设置`);
+
+        if (!JSDialogTextSetting.CHART_ATTRIBUTE.has(this.ChartPicture.ClassName)) return false;
+
+        var finder=JSDialogTextSetting.CHART_ATTRIBUTE.get(this.ChartPicture.ClassName);
+        var config=finder.Attr;
+
+        if (config.Font===true) //字体
+        {
+            var font=DrawToolHelper.GetTextFont(this.ChartPicture);
+            this.FontCtrl.SetFont(font);
+            this.DataBackUp.Font=font;
+        }
+       
+        if (config.TextColor===true)    //文字颜色
+        {
+            var color=DrawToolHelper.GetTextColor(this.ChartPicture);
+            this.TextColorCtrl.SetColor(color);
+            this.DataBackUp.TextColor=color;
+        }
+
+        if (config.Text===true) //文本内容
+        {
+            var content=DrawToolHelper.GetText(this.ChartPicture);
+            this.TextInput.value=content.Text;
+            this.DataBackUp.Text=content.Source;
+            this.TextRowDOM.style.display=null;  
+        }
+        else
+        {
+            this.TextRowDOM.style.display="none";
+        }
+       
+        if (config.BGColor===true)  //文字背景色
+        {
+            var color=DrawToolHelper.GetBGColor(this.ChartPicture);
+            this.BGColorCtrl.SetColor(color);
+            this.DataBackUp.BGColor=color;
+            this.BGColorRowDOM.style.display=null;
+        }
+        else
+        {
+            this.BGColorRowDOM.style.display="none";
+        }
+
+        if (config.BorderColor===true)  //边框颜色
+        {
+            var color=DrawToolHelper.GetBorderColor(this.ChartPicture);
+            this.BorderColorCtrl.SetColor(color);
+            this.DataBackUp.BorderColor=color;
+            this.BorderColorRowDOM.style.display=null;
+        }
+        else
+        {
+            this.BorderColorRowDOM.style.display="none";
+        }
+
+        if (config.LineColor===true)    //线段颜色
+        {
+            var color=DrawToolHelper.GetLineColor(this.ChartPicture);
+            this.LineColorCtrl.SetColor(color);
+            this.DataBackUp.LineColor=color;  
+            this.LineRowDOM.style.display=null;  //线段
+        }
+        else
+        {
+            this.LineRowDOM.style.display='none';
+        }
+
+        if (config.IconColor===true)
+        {
+            this.IconColorCtrl.SetColor(this.ChartPicture.LineColor);       //图标
+            this.IconSizeSelect.value=this.ChartPicture.FontOption.Size;    //图标大小
+            this.DataBackUp.Icon={ Color:this.ChartPicture.LineColor, Size:this.ChartPicture.FontOption.Size };
+            this.IconRowDOM.style.display=null;  //图标
+        }
+        else
+        {
+            this.IconRowDOM.style.display="none";
+        }
+
+        //点
+        var aryValue=this.ChartPicture.Value;
+        var count=Math.min(aryValue.length, this.AryPointCtrl.length);
+        for(var i=0; i<count; ++i)
+        {
+            var item=aryValue[i];
+            var ptCtrl=this.AryPointCtrl[i];
+            ptCtrl.SetChartInfo({ ClassName:this.ChartPicture.ClassName, Period:this.HQChart.Period} );
+            ptCtrl.SetYValue(item.YValue);
+            ptCtrl.SetXValue(item.XValue);
+            ptCtrl.ShowRow(true);
+        }
+
+        for(var i=count;i<this.AryPointCtrl.length;++i)
+        {
+            var ptCtrl=this.AryPointCtrl[i];
+            ptCtrl.ShowRow(false);
+        }
+        this.DataBackUp.Value=CloneData(this.ChartPicture.Value);
+
+        this.ChartInfoCtrl.SetChartPicture(this.ChartPicture);
+    }
+
+    Close()
+    {
+        this.ClearDelayTimer();
+        this.Hidden();
+    }
+
+    Cancel()
+    {
+        this.ClearDelayTimer();
+
+        if (this.Type===1 && this.ChartPicture && this.DataBackUp) //还原
+        {
+            if (JSDialogTextSetting.CHART_ATTRIBUTE.has(this.ChartPicture.ClassName))
+            {
+                var finder=JSDialogTextSetting.CHART_ATTRIBUTE.get(this.ChartPicture.ClassName);
+                var config=finder.Attr;
+
+                if (config.Font===true) //字体
+                    DrawToolHelper.SetTextFont(this.ChartPicture,this.DataBackUp.Font);
+       
+                if (config.TextColor===true)    //文字颜色
+                    DrawToolHelper.SetTextColor(this.ChartPicture,this.DataBackUp.TextColor);
+
+                if (config.Text===true) //文本内容
+                    DrawToolHelper.SetText(this.ChartPicture,this.DataBackUp.Text);
+        
+                if (config.BGColor===true)  //文字背景色
+                    DrawToolHelper.SetBGColor(this.ChartPicture,this.DataBackUp.BGColor);
+
+                if (config.BorderColor===true)  //边框颜色
+                    DrawToolHelper.SetBorderColor(this.ChartPicture, this.DataBackUp.BorderColor);
+              
+                if (config.LineColor===true)    //线段颜色
+                    DrawToolHelper.SetLineColor(this.ChartPicture,this.DataBackUp.LineColor);
+            
+
+                if (config.IconColor===true)
+                {
+                    this.ChartPicture.LineColor=this.DataBackUp.Icon.Color;
+                    this.ChartPicture.FontOption.Size=this.DataBackUp.Icon.Size;
+                }
+
+                this.ChartPicture.Value=this.DataBackUp.Value;
+
+                this.HQChart.Draw();
+            }
+        }
+
+        this.DataBackUp=null;
+        this.Close();
+    }
+
+    Ok()
+    {
+        this.Save();
+        this.Close();
+    }
+}
+
+
+class JSDialogLineSetting extends IJSDialogAdvancedSetting
+{
+    static CLASS_NAME="JSDialogLineSetting";
+    
+    static CHART_ATTRIBUTE=new Map
+    ([
+        ["ChartDrawPictureLine", { ClassName:"ChartDrawPictureLine", Attr:{ LineColor:true, LineWidth:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureHaflLine", { ClassName:"ChartDrawPictureHaflLine", Attr:{ LineColor:true, LineWidth:true,BGColor:false, BorderColor:false }} ],
+        ["ChartDrawArrowLine", { ClassName:"ChartDrawArrowLine", Attr:{ LineColor:true, BGColor:false, LineWidth:true,BorderColor:false }} ],
+        ["ChartDrawPictureHorizontalLine", { ClassName:"ChartDrawPictureHorizontalLine", Attr:{ LineColor:true, LineWidth:true,BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureHorizontalRay", { ClassName:"ChartDrawPictureHorizontalRay", Attr:{ LineColor:true, LineWidth:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureTrendLine", { ClassName:"ChartDrawPictureTrendLine", Attr:{ LineColor:true, LineWidth:true, BGColor:false, BorderColor:false }} ],
+
+        ["ChartDrawPictureRect", { ClassName:"ChartDrawPictureRect", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureArc", { ClassName:"ChartDrawPictureArc", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureWaveMW", { ClassName:"ChartDrawPictureWaveMW", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawHeadShouldersBT", { ClassName:"ChartDrawHeadShouldersBT", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureParallelLines", { ClassName:"ChartDrawPictureParallelLines", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPicturePriceChannel", { ClassName:"ChartDrawPicturePriceChannel", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawParallelRaysLines", { ClassName:"ChartDrawParallelRaysLines", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureGannFan", { ClassName:"ChartDrawPictureGannFan", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureGannFanV2", { ClassName:"ChartDrawPictureGannFanV2", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureResistanceLine", { ClassName:"ChartDrawPictureResistanceLine", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        ["ChartDrawPictureResistanceLineV2", { ClassName:"ChartDrawPictureResistanceLineV2", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+
+
+        //TODO:第3个点是通过宽度算出来的
+        ["ChartDrawPictureParallelChannel", { ClassName:"ChartDrawPictureParallelChannel", Attr:{ LineColor:true, BGColor:false, BorderColor:false }} ],
+        
+    ]);
+   
+    constructor()
+    {
+        super();
+
+        this.ClassName=JSDialogTextSetting.CLASS_NAME;
+
+        //tab
+        this.TabControl=new TabControl(
+        {
+            CSSSelector:
+            {
+                TabDOMList: ".js-tab",
+                TabPanelDOMList: ".js-tab-panel"
+            }
+        });
+
+        
+        //背景色
+        this.BGColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-bg-color-picker",
+                ColorButton:".js-bg-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+                Checkbox:".js-has-bg",
+                AlphaPicker:".js-bg-alpha-picker",
+                AlphaTextDOM:".js-bg-alpha-text"
+            }
+        });
+        this.BGColorRowDOM=null;
+
+        //边框色
+        this.BorderColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-border-color-picker",
+                ColorButton:".js-border-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+                Checkbox:".js-has-border",
+                AlphaPicker:".js-border-alpha-picker",
+                AlphaTextDOM:".js-border-alpha-text"
+            }
+        });
+        this.BorderColorRowDOM=null;
+
+        this.LineColorCtrl=new ColorControl(
+        {
+            CSSSelector:
+            {
+                ColorPicker:".js-line-color-picker",
+                ColorButton:".js-line-color",
+                ColorPreviewDOM:".UMyChart_AlertSetting_Color_Preview",
+                ColorTextDOM:".UMyChart_AlertSetting_Color_Text",
+                AlphaPicker:".js-line-alpha-picker",
+                AlphaTextDOM:".js-line-alpha-text"
+            }
+        });
+        this.LineRowDOM=null;
+
+        //坐标
+        this.AryPointCtrl=
+        [
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 0 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 1 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 2 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 3 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 4 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+            new PointControl(
+            {
+                CSSSelector: 
+                {
+                    RowDOM: { CSS: ".js-point-row", DataIndex: 5 },
+                    ValueInput: ".js-point-y",
+                    XInput: ".js-point-x",
+                    DateDOM:".js-point-date",
+                    TimeDOM:".js-point-time"
+                }
+            }),
+        ];
+
+        //线段宽
+        this.LineWidthSelect = null;
+        this.LineStyleRowDOM=null;
+
+
+        this.ChartInfoCtrl=new ChartPictureInfoControl(
+        {
+            CSSSelector: 
+            {
+                StockNameDOM: ".js-info-stock",
+                PeriodDOM: ".js-info-period",
+                ClassNameDOM: ".js-info-name",
+                WindowDOM: ".js-info-window"
+            }
+        });
+    }
+
+    GetTemplateHtml()
+    {
+        // 这里只放通达信风格面板html（你要的：只要tab下面内容，通达信灰白传统样式）
+        return `
+           <div class="UMyChart_TextSetting_Dialog_Div">
+                <div class="UMyChart_DrawTool_Advanced_Title_Div js-title">
+                    <span class="UMyChart_DrawTool_Advanced_Name_Div js-title-name">文字设置</span>
+                    <span class="UMyChart_DrawTool_Advanced_Close_Div js-close">×</span>
+                </div>
+                <!-- Tab 栏 -->
+                <div class="UMyChart_DrawTool_Tab_Bar">
+                    <div class="UMyChart_DrawTool_Tab js-tab active" data-tab="style">样式</div>
+                    <div class="UMyChart_DrawTool_Tab js-tab" data-tab="point">坐标</div>
+                    <div class="UMyChart_DrawTool_Tab js-tab" data-tab="info">信息</div>
+                </div>
+
+                <div class="UMyChart_DrawTool_Advanced_Content_Wrap">
+                    <!-- Tab1：风格 -->
+                    <div class="UMyChart_DrawTool_TabPanel js-tab-panel active" data-tab="style">
+                        <!-- 线段设置 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-line-row">
+                            <div class="UMyChart_AlertSetting_Label">线段颜色</div>
+                            <div class="UMyChart_TextSetting_Line_Wrap">
+                                <div class="UMyChart_AlertSetting_Color_Wrap">
+                                    <input type="color" class="UMyChart_AlertSetting_Color_Picker js-line-color-picker" value="#000000"/>
+                                    <button type="button" class="UMyChart_AlertSetting_Color_Btn js-line-color" title="选择线段颜色">
+                                        <span class="UMyChart_AlertSetting_Color_Preview" style="background:#000000;"></span>
+                                        <span class="UMyChart_AlertSetting_Color_Text">黑色</span>
+                                    </button>
+                                    <!-- 透明度滑块 + 数值 -->
+                                    <span class="UMyChart_DrawTool_Alpha_Label">透明度</span>
+                                    <span class="UMyChart_DrawTool_Alpha_Text js-line-alpha-text">30%</span>
+                                    <input type="range" class="UMyChart_DrawTool_Alpha_Picker js-line-alpha-picker" min="0" max="1" step="0.01" value="0.3">
+                                </div>
+                                <!--
+                                <select class="UMyChart_DrawTool_Advanced_FontSize_Select js-line-width">
+                                    <option value="1">1</option>
+                                    <option value="2" selected>2</option>
+                                    <option value="3">3</option>
+                                    <option value="4">4</option>
+                                    <option value="5">5</option>
+                                    <option value="6">6</option>
+                                    <option value="8">8</option>
+                                </select>
+                                <select class="UMyChart_AlertSetting_Select js-line-style">
+                                    <option value="solid">实线</option>
+                                    <option value="dashed">虚线</option>
+                                    <option value="dotted">点线</option>
+                                    <option value="dashdot">点划线</option>
+                                </select>
+                                -->
+                            </div>
+                        </div>
+
+                        <!-- 线段宽度 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-line2-row">
+                            <div class="UMyChart_AlertSetting_Label">线段宽度</div>
+                            <select class="UMyChart_DrawTool_Advanced_FontSize_Select js-line-width">
+                                <option value="1">1.0</option>
+                                <option value="1.5">1.5</option>
+                                <option value="2">2.0</option>
+                                <option value="2.5">2.5</option>
+                                <option value="3">3.0</option>
+                                <option value="3.5">3.5</option>
+                                <option value="4">4.0</option>
+                                <option value="4.4">4.4</option>
+                                <option value="5">5.0</option>
+                                <option value="5.5">5.5</option>
+                                <option value="6">6.0</option>
+                                <option value="6.5">6.5</option>
+                            </select>
+                        </div>
+                        
+
+                        <!-- 背景 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-bg-row">
+                            <div class="UMyChart_AlertSetting_Label">背景颜色</div>
+                            <label class="UMyChart_TextSetting_CheckLabel">
+                                <input type="checkbox" class="js-has-bg"> 开启
+                            </label>
+                            <div class="UMyChart_AlertSetting_Color_Wrap">
+                                <input type="color" class="UMyChart_AlertSetting_Color_Picker js-bg-color-picker" value="#ffffff"/>
+                                <button type="button" class="UMyChart_AlertSetting_Color_Btn js-bg-color" title="选择背景颜色">
+                                    <span class="UMyChart_AlertSetting_Color_Preview" style="background:#ffffff;"></span>
+                                    <span class="UMyChart_AlertSetting_Color_Text">白色</span>
+                                </button>
+                                <!-- 透明度滑块 + 文字 -->
+                                <span class="UMyChart_DrawTool_Alpha_Label">透明度</span>
+                                <span class="UMyChart_DrawTool_Alpha_Text js-bg-alpha-text">30%</span>
+                                <input type="range" class="UMyChart_DrawTool_Alpha_Picker js-bg-alpha-picker" min="0" max="1" step="0.01" value="0.3">
+                            </div>
+                        </div>
+
+                        <!-- 边框 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row js-border-row">
+                            <div class="UMyChart_AlertSetting_Label">边框颜色</div>
+                            <label class="UMyChart_TextSetting_CheckLabel">
+                                <input type="checkbox" class="js-has-border"> 开启
+                            </label>
+                            <div class="UMyChart_AlertSetting_Color_Wrap">
+                                <input type="color" class="UMyChart_AlertSetting_Color_Picker js-border-color-picker" value="#000000"/>
+                                <button type="button" class="UMyChart_AlertSetting_Color_Btn js-border-color" title="选择边框颜色">
+                                    <span class="UMyChart_AlertSetting_Color_Preview" style="background:#000000;"></span>
+                                    <span class="UMyChart_AlertSetting_Color_Text">黑色</span>
+                                </button>
+                                <!-- 透明度滑块 + 数值 -->
+                                <span class="UMyChart_DrawTool_Alpha_Label">透明度</span>
+                                <span class="UMyChart_DrawTool_Alpha_Text js-border-alpha-text">30%</span>
+                                <input type="range" class="UMyChart_DrawTool_Alpha_Picker js-border-alpha-picker" min="0" max="1" step="0.01" value="0.3">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab2：坐标 -->
+                    <div class="UMyChart_DrawTool_TabPanel js-tab-panel" data-tab="point">
+                        <!-- 定位点0 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="0">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#1</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点1 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="1">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#2</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点2 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="2">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#3</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点3 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="3">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#4</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点4 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="4">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#5</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                        <!-- 定位点5 -->
+                        <div class="UMyChart_DrawTool_Advanced_Row point-item-row js-point-row" data-index="5">
+                            <div class="UMyChart_DrawTool_Point-Col point-col-name">#6</div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-value">
+                                <span>Y:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_Y_Input js-point-y" value="6.03" step="0.01">
+                            </div>
+                            <div class="UMyChart_DrawTool_Point-Col point-col-time">
+                                <span>X:</span>
+                                <input type="number" class="UMyChart_DrawTool_Point_X_Input js-point-x" value="6" step="1">
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-date">2026-06-04</span>
+                                <span class="UMyChart_DrawTool_Point_X_DateTime js-point-time">00:00:00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tab3：信息 -->
+                    <div class="UMyChart_DrawTool_TabPanel js-tab-panel" data-tab="info">
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">股票</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-stock"></span>
+                            </div>
+                        </div>
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">周期</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-period"></span>
+                            </div>
+                        </div>
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">名称</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-name"></span>
+                            </div>
+                        </div>
+                        <div class="UMyChart_DrawTool_Advanced_Row js-info-row">
+                            <div class="UMyChart_AlertSetting_Label">窗口序号</div>
+                            <div>
+                                <span class="UMyChart_AlertSetting_Text js-info-window"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="UMyChart_AlertSetting_Footer_Div">
+                    <button class="UMyChart_AlertSetting_Btn_Cancel js-cancel">取消</button>
+                    <button class="UMyChart_AlertSetting_Btn_Create js-ok">确定</button>
+                </div>
+            </div>
+         </div>
+        `;
+    }
+
+    BindControl()
+    {
+        this.TabControl.BindControl(this.DivDialog);
+
+        this.BGColorCtrl.BindControl(this.DivDialog);
+        this.BGColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyBGColor(color); }
+        this.BGColorRowDOM=this.DivDialog.querySelector(".js-bg-row");
+
+        this.BorderColorCtrl.BindControl(this.DivDialog);
+        this.BorderColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyBorderColor(color); }
+        this.BorderColorRowDOM=this.DivDialog.querySelector(".js-border-row");
+
+        this.OkButton=this.DivDialog.querySelector(".js-ok");
+        this.OkButton.onclick = ()=>{ this.Ok(); };
+
+        this.LineColorCtrl.BindControl(this.DivDialog);
+        this.LineColorCtrl.OnColorChangeCallback=(color)=>{ this.ModifyLineColor(color); };
+        this.LineRowDOM=this.DivDialog.querySelector(".js-line-row");
+
+        this.AryPointCtrl.forEach((item)=>
+        {
+            item.BindControl(this.DivDialog);
+            item.OnPointChangeCallback=(data)=>{ this.DelayModifyPointValue(data); }
+            item.GetKItemCallback=(data)=>{ return this.GetKItem(data); }
+        });
+
+        this.LineWidthSelect=this.DivDialog.querySelector(".js-line-width");
+        this.LineStyleRowDOM=this.DivDialog.querySelector(".js-line2-row");
+        // 字体下拉变化
+        this.LineWidthSelect.onchange = () =>
+        {
+            var value=Number(this.LineWidthSelect.value);
+            this.ModifyLineWidth(value);
+        };
+
+        this.ChartInfoCtrl.BindControl(this.DivDialog);
+
+        this.DivDialog.querySelector(".js-close").onclick = ()=>{ this.Close(); };
+        this.DivDialog.querySelector(".js-cancel").onclick = ()=>{ this.Cancel(); };
+    }
+
+    Show(x, y, option)
+    {
+        if(!this.DivDialog) this.Create();
+
+        this.ChartPicture=null;
+        this.DataBackUp=null;
+        this.AryPointCtrl.forEach((item)=>{ item.Reset();});
+        
+        if (option)
+        {
+            if (option.Type===1) this.SetModifySetting(option);
+            else return;
+        }
+
+        this.DivDialog.style.visibility = "visible";
+        this.DivDialog.style.left = (x || 300) + "px";
+        this.DivDialog.style.top = (y || 150) + "px";
+    }
+
+    GetKItem(index)
+    {
+        if (!IFrameSplitOperator.IsNumber(index) || index<0) return null;
+        if (!this.HQChart) return null;
+
+        var kData=this.HQChart.GetKData();
+        if (!kData || !IFrameSplitOperator.IsNonEmptyArray(kData.Data)) return datetime;
+
+        var kItem=kData.Data[index];
+
+        return kItem;
+    }
+
+    ModifyLineColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color);
+        
+        DrawToolHelper.SetLineColor(this.ChartPicture, color, { HQChart:this.HQChart, DrawDynamicInfo:true});
+    }
+
+    ModifyLineWidth(value)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        
+        DrawToolHelper.SetLineWidth(this.ChartPicture, value, { HQChart:this.HQChart, DrawDynamicInfo:true});
+    }
+
+    ModifyBGColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color);
+
+        DrawToolHelper.SetBGColor(this.ChartPicture, color, { HQChart:this.HQChart, DrawDynamicInfo:true});
+        
+        this.HQChart.DrawDynamicInfo();
+    }
+
+    ModifyBorderColor(color)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+        if (IChartDrawPicture.IsHexColor(color)) color=IChartDrawPicture.HexToRGB(color);
+
+        DrawToolHelper.SetBorderColor(this.ChartPicture, color, { HQChart:this.HQChart, DrawDynamicInfo:true });
+    }
+
+    ModifyPointValue(data)
+    {
+        if (this.Type!==1) return;
+        if (!this.ChartPicture) return;
+
+        var index=data.Index;
+        var yValue=data.YValue;
+        var xValue=data.XValue;
+        if (!IFrameSplitOperator.IsNumber(yValue) || !IFrameSplitOperator.IsNumber(xValue)) return;
+        if (!IFrameSplitOperator.IsNonEmptyArray(this.ChartPicture.Value)) return;
+        if (index<0 || index>=this.ChartPicture.Value.length) return;
+
+        var item=this.ChartPicture.Value[index];
+        item.YValue=yValue;
+        item.XValue=xValue;
+        this.ChartPicture.ValueToPoint(); 
+        this.HQChart.Draw();
+    }
+
+    DelayModifyPointValue(data)
+    {
+        this.ClearDelayTimer();
+        this.InputDelay.Timer = setTimeout(() => 
+        {
+            this.ModifyPointValue(data);
+        }, this.InputDelay.Delay);
+    }
+
+    SetModifySetting(data)
+    {
+        this.Type=1;
+        if (!data) return false;
+        if (!data.Chart) return false;
+
+        this.ChartPicture=data.Chart;
+        this.DataBackUp={ Name:null };
+
+        var title="画图工具";
+        if (IFrameSplitOperator.IsString(this.ChartPicture.Description)) title=this.ChartPicture.Description;
+
+        this.SetTitle(`${title} - 高级设置`);
+
+        if (!JSDialogLineSetting.CHART_ATTRIBUTE.has(this.ChartPicture.ClassName)) return false;
+
+        var finder=JSDialogLineSetting.CHART_ATTRIBUTE.get(this.ChartPicture.ClassName);
+        var config=finder.Attr;
+
+        if (config.LineColor===true)    //线段颜色
+        {
+            var color=DrawToolHelper.GetLineColor(this.ChartPicture);
+            this.LineColorCtrl.SetColor(color);
+            this.DataBackUp.LineColor=color;  
+            this.LineRowDOM.style.display=null;  //线段
+        }
+        else
+        {
+            this.LineRowDOM.style.display='none';
+        }
+
+        if (config.LineWidth===true)
+        {
+            var value=DrawToolHelper.GetLineWidth(this.ChartPicture);
+            this.LineWidthSelect.value=value;
+            this.DataBackUp.LineWidth=value;  
+            this.LineStyleRowDOM.style.display=null;  //线段
+        }
+        else
+        {
+            this.LineRowDOM.style.display='none';
+        }
+
+        if (config.BGColor===true)  //文字背景色
+        {
+            var color=DrawToolHelper.GetBGColor(this.ChartPicture);
+            this.BGColorCtrl.SetColor(color);
+            this.DataBackUp.BGColor=color;
+            this.BGColorRowDOM.style.display=null;
+        }
+        else
+        {
+            this.BGColorRowDOM.style.display="none";
+        }
+
+        if (config.BorderColor===true)  //边框颜色
+        {
+            var color=DrawToolHelper.GetBorderColor(this.ChartPicture);
+            this.BorderColorCtrl.SetColor(color);
+            this.DataBackUp.BorderColor=color;
+            this.BorderColorRowDOM.style.display=null;
+        }
+        else
+        {
+            this.BorderColorRowDOM.style.display="none";
+        }
+
+        //点
+        var aryValue=this.ChartPicture.Value;
+        var count=Math.min(aryValue.length, this.AryPointCtrl.length);
+        for(var i=0; i<count; ++i)
+        {
+            var item=aryValue[i];
+            var ptCtrl=this.AryPointCtrl[i];
+            ptCtrl.SetChartInfo({ ClassName:this.ChartPicture.ClassName, Period:this.HQChart.Period} );
+            ptCtrl.SetYValue(item.YValue);
+            ptCtrl.SetXValue(item.XValue);
+            ptCtrl.ShowRow(true);
+        }
+
+        for(var i=count;i<this.AryPointCtrl.length;++i)
+        {
+            var ptCtrl=this.AryPointCtrl[i];
+            ptCtrl.ShowRow(false);
+        }
+        this.DataBackUp.Value=CloneData(this.ChartPicture.Value);
+
+        this.ChartInfoCtrl.SetChartPicture(this.ChartPicture);
+    }
+
+    Close()
+    {
+        this.ClearDelayTimer();
+        this.Hidden();
+    }
+
+    Cancel()
+    {
+        this.ClearDelayTimer();
+
+        if (this.Type===1 && this.ChartPicture && this.DataBackUp) //还原
+        {
+            if (JSDialogLineSetting.CHART_ATTRIBUTE.has(this.ChartPicture.ClassName))
+            {
+                var finder=JSDialogLineSetting.CHART_ATTRIBUTE.get(this.ChartPicture.ClassName);
+                var config=finder.Attr;
+
+                if (config.BGColor===true)  //背景色
+                    DrawToolHelper.SetBGColor(this.ChartPicture,this.DataBackUp.BGColor);
+
+                if (config.BorderColor===true)  //边框颜色
+                    DrawToolHelper.SetBorderColor(this.ChartPicture, this.DataBackUp.BorderColor);
+              
+                if (config.LineColor===true)    //线段颜色
+                    DrawToolHelper.SetLineColor(this.ChartPicture,this.DataBackUp.LineColor);
+
+                if (config.LineWidth===true)    //线段宽
+                    DrawToolHelper.SetLineWidth(this.ChartPicture,this.DataBackUp.LineWidth);
+            
+                this.ChartPicture.Value=this.DataBackUp.Value;
+
+                this.HQChart.Draw();
+            }
+        }
+
+        this.DataBackUp=null;
+        this.Close();
+    }
+
+    Ok()
+    {
+        this.Save();
+        this.Close();
+    }
+}
+
+
+
+IJSDialogAdvancedSetting.MapClass.set(JSDialogAlertSetting.CLASS_NAME, { Create:function(){ return new JSDialogAlertSetting() }});
+IJSDialogAdvancedSetting.MapClass.set(JSDialogTextSetting.CLASS_NAME, { Create:function(){ return new JSDialogTextSetting() }});
+IJSDialogAdvancedSetting.MapClass.set(JSDialogLineSetting.CLASS_NAME, { Create:function(){ return new JSDialogLineSetting() }});
+
+
+
+class JSMessageTooltip
+{
+    //显示位置
+    static SHOW_POSITION_ID=
+    {
+        TOP_LEFT: 1,
+        TOP_CENTER: 2,
+        TOP_RIGHT: 3,
+        BOTTOM_LEFT: 4,
+        BOTTOM_CENTER: 5,
+        BOTTOM_RIGHT: 6
+    }
+
+    constructor()
+    {
+        this.ClassName="JSMessageTooltip";
+        this.HQChart = null;
+        this.DivDialog = null;
+        this.TextDOM=null;
+        this.CloseButton = null;
+        this.IsTransitionBind = false;
+
+        this.AryText = [];    // 消息队列：{ Text, Delay, timerId }
+    }
+
+    Create()
+    {
+        if(this.DivDialog) return;
+        this.CreateDialog();
+        this.BindControl();
+    }
+
+    GetTemplateHtml()
+    {
+        var html = `
+        <div class="UMyChart_MessageTooltip_Div">
+            <div class="UMyChart_MessageTooltip_Line_Wrap">
+                <span class="js-toast-text"></span>
+                <span class="UMyChart_MessageTooltip_Close js-toast-close">×</span>
+            </div>
+        </div>`;
+        return html;
+    }
+
+    CreateDialog()
+    {
+        if(this.DivDialog) return;
+        let html = this.GetTemplateHtml();
+        let div = document.createElement("div");
+        div.innerHTML = html;
+        this.DivDialog = div.firstElementChild;
+        document.body.appendChild(this.DivDialog);
+    }
+
+    Inital(chart, option)
+    {
+        this.HQChart = chart;
+    }
+
+    Destroy()
+    {
+        // 清掉所有消息的定时器
+        this.AryText.forEach(item => clearTimeout(item.timerId));
+        this.AryText = [];
+
+        if (this.DivDialog)
+        {
+            if (document && document.body && document.body.removeChild)
+                document.body.removeChild(this.DivDialog);
+            this.DivDialog=null;
+        }
+    }
+
+    Hidden()
+    {
+        if(this.DivDialog)
+        {
+            this.DivDialog.style.visibility = "hidden";
+        }
+    }
+
+    Close()
+    {
+        // 手动关闭：清空全部消息队列
+        this.AryText.forEach(item => clearTimeout(item.timerId));
+        this.AryText = [];
+        this.RenderQueue();
+    }
+
+    CalcPosition(option)
+    {
+        const posId = option.Position ?? JSMessageTooltip.SHOW_POSITION_ID.TOP_CENTER;
+        const margin = 16;
+        const w = this.DivDialog.offsetWidth;
+        const h = this.DivDialog.offsetHeight;
+        const viewW = window.innerWidth;
+        const viewH = window.innerHeight;
+
+        let left, top;
+        switch(posId)
+        {
+            case JSMessageTooltip.SHOW_POSITION_ID.TOP_LEFT:
+                left = margin; top = margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.TOP_CENTER:
+                left = (viewW - w) / 2; top = margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.TOP_RIGHT:
+                left = viewW - w - margin; top = margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.BOTTOM_LEFT:
+                left = margin; top = viewH - h - margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.BOTTOM_CENTER:
+                left = (viewW - w) / 2; top = viewH - h - margin; break;
+            case JSMessageTooltip.SHOW_POSITION_ID.BOTTOM_RIGHT:
+                left = viewW - w - margin; top = viewH - h - margin; break;
+            default:
+                left = (viewW - w) / 2; top = margin; break;
+        }
+        return { left, top };
+    }
+
+    // 根据当前队列渲染内容 + 控制显隐
+    RenderQueue()
+    {
+        if (!this.DivDialog) return;
+
+        if (this.AryText.length === 0)
+        {
+            this.DivDialog.style.opacity = "0";
+            return;
+        }
+
+        // 拼接所有有效行
+        const html = this.AryText
+            .map(item => {
+                let txt = String(item.Text ?? "");
+                return txt.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+            })
+            .join("<br/>");
+
+        this.TextDOM.innerHTML = html;
+        this.DivDialog.style.visibility = "visible";
+        this.DivDialog.style.opacity = "1";
+    }
+
+    AddMessage(msgItem)
+    {
+        const me = this;
+        const findText = String(msgItem.Text ?? "");
+
+        // 查找相同文字
+        const existItem = this.AryText.find(x => String(x.Text ?? "") === findText);
+        if (existItem)
+        {
+            // 存在：清除旧定时器，重新计时
+            clearTimeout(existItem.timerId);
+            const newTimerId = setTimeout(() =>
+            {
+                const idx = me.AryText.indexOf(existItem);
+                if (idx >= 0)
+                {
+                    me.AryText.splice(idx, 1);
+                    me.RenderQueue();
+                }
+            }, msgItem.Delay);
+            existItem.timerId = newTimerId;
+            existItem.Delay = msgItem.Delay;
+            return;
+        }
+
+        // 不存在，新增
+        const timerId = setTimeout(() =>
+        {
+            const idx = me.AryText.indexOf(msgItem);
+            if (idx >= 0)
+            {
+                me.AryText.splice(idx, 1);
+                me.RenderQueue();
+            }
+        }, msgItem.Delay);
+
+        msgItem.timerId = timerId;
+        this.AryText.push(msgItem);
+        this.RenderQueue();
+    }
+
+    // option={ AryText:[ { Text:"行1", Delay:2000 }, { Text:"行2", Delay:5000 } ], Position, BGColor }
+    Show(x, y, option)
+    {
+        if(!this.DivDialog) this.Create();
+
+        if (option.BGColor)
+            this.DivDialog.style.backgroundColor = option.BGColor;
+        else
+            this.DivDialog.style.backgroundColor = "";
+
+        if (Array.isArray(option.AryText))
+        {
+            option.AryText.forEach(item =>
+            {
+                let d = 5000;
+                if (IFrameSplitOperator.IsPlusNumber(item.Delay))
+                    d = item.Delay;
+                this.AddMessage({ Text: item.Text ?? "", Delay: d });
+            });
+        }
+
+        // 定位
+        let useX = x, useY = y;
+        if (!IFrameSplitOperator.IsNumber(useX) || !IFrameSplitOperator.IsNumber(useY))
+        {
+            const p = this.CalcPosition(option);
+            useX = p.left;
+            useY = p.top;
+        }
+        this.DivDialog.style.left = useX + "px";
+        this.DivDialog.style.top = useY + "px";
+    }
+
+    BindControl()
+    {
+        this.TextDOM = this.DivDialog.querySelector(".js-toast-text");
+        this.CloseButton = this.DivDialog.querySelector(".js-toast-close");
+
+        if (!this.IsTransitionBind)
+        {
+            this.DivDialog.addEventListener('transitionend', (e) =>
+            {
+                if (e.propertyName === 'opacity')
+                {
+                    if (parseFloat(this.DivDialog.style.opacity) === 0)
+                    {
+                        this.Hidden();
+                    }
+                }
+            });
+            this.IsTransitionBind = true;
+        }
+
+        this.CloseButton.onclick = ()=>{
+            this.Close();
+        };
+    }
+}
+
+
+
+
+
 /********************************************************************************
  *  版本信息输出
  * 
@@ -179851,7 +187813,7 @@ function ChartScrollText()
 
 
 
-var HQCHART_VERSION="1.1.15955";
+var HQCHART_VERSION="1.1.15959";
 
 function PrintHQChartVersion()
 {
@@ -179901,6 +187863,335 @@ function PrintHQChartVersion()
 
 
 PrintHQChartVersion();
+
+
+
+/*
+   Copyright (c) 2018 jones
+ 
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   开源项目 https://github.com/jones2000/HQChart
+ 
+   jones_2000@163.com
+
+   本地数据对接类
+*/
+
+function JSLocalDataLoad()
+{
+    //数据
+    this.Data=
+    {
+        Symbol:"",
+        Name:"",
+        KLine:{ Data:[ ] }, //k线数据 [[0=日期时间"2026-10-09", 1=昨收盘, 2=开 3=高 4=低 5=收 6=成交量 7=成交金额]]
+        Minute:{ Data:[] }, //分时数据
+
+        //指标数据
+        AryIndex:
+        [
+            { 
+                IndexName:"指标名字", 
+                DateTime:[ ],   //日期时间
+                AryData:
+                [
+                    { Name:"数据名字", Data:[], Type:0, color:"rgb(255, 52, 179)" }    //Type:0 线段  color:线段颜色
+                ]
+            }
+        ]
+    }
+
+    // 原始K线字段序号
+    this.KLINE_FIELD_ID =
+    {
+        DATETIME_ID: 0,         // 日期时间：日K为"2026-10-09"，分钟K为"2026-10-09 09:30"
+        YCLOSE_ID: 1,           // 昨收盘
+        OPEN_ID: 2,           // 开盘价
+        HIGH_ID: 3,           // 最高价
+        LOW_ID: 4,            // 最低价
+        CLOSE_ID: 5,          // 收盘价
+        VOL_ID: 6,            // 成交量
+        AMOUNT_ID: 7,         // 成交金额
+        FLOW_CAPITAL_ID:8,    // 流通股本，扩展字段
+       
+        //暂时不需要
+        //POSITION_ID: 9,       // 持仓量，期货扩展字段
+        //FCLOSE_ID: 10,        // 结算价，期货扩展字段
+        //YFCLOSE_ID: 11,       // 前结算价，期货扩展字段
+    };
+
+    // 原始的分时字段序号
+    this.MINUTE_FIELD_ID=
+    {
+
+    }
+
+    this.SetData=function(data)
+    {
+        this.Data=data;
+    }
+
+    this.LoadKLine=function(chart)
+    {
+        var option=
+        {
+            KLine:{ Period:this.Data.KLine.Type }
+        }
+
+        chart.JSChartContainer.NetworkFilter=(data, callback)=>{ this.NetworkFilter(data, callback, {}); }
+        chart.ChangeSymbol(this.Data.Symbol, option);
+    }
+
+    //数据对接类
+    this.NetworkFilter=function(data, callback, option)
+    {
+        console.log(`[JSLocalData::NetworkFilter] ${data.Name} - ${data.Explain}`);
+        data.PreventDefault=true;
+
+        switch(data.Name) 
+        {
+            /////////////////////////////////////////////////////////////////////
+            //走势图 HQChart使用教程29-走势图如何对接第3方数据1
+            case 'MinuteChartContainer::RequestMinuteData':                 //分时图数据对接
+                //HQChart使用教程29-走势图如何对接第3方数据2-最新分时数据
+                this.Minute_RequestMinuteData(data, callback, option);
+                break;
+            case "MinuteChartContainer::RequestOverlayMinuteData":          //单日叠加
+                //HQChart使用教程29-走势图如何对接第3方数据7-叠加股票最新分时数据
+                this.Minute_RequestOverlayMinuteData(data, callback, option);
+                break;
+
+            /////////////////////////////////////////////////////////////
+            //K线图
+            case 'KLineChartContainer::RequestHistoryData':                 //日线全量数据下载
+                //HQChart使用教程30-K线图如何对接第3方数据2-日K数据
+                this.KLine_RequestHistoryData(data, callback, option);
+                break;
+
+            case 'KLineChartContainer::ReqeustHistoryMinuteData':           //分钟全量数据下载
+                //HQChart使用教程30-K线图如何对接第3方数据3-1分钟K数据
+                this.KLine_RequestHistoryMinuteData(data, callback,option);
+                break;
+
+            case "APIScriptIndex::ExecuteScript":   //本地指标
+                this.APIIndex(data, callback, option);
+                break;
+
+        }
+    }
+
+    this.KLine_RequestHistoryData=function(data, callback, option)
+    {
+        data.PreventDefault=true;
+        var hqchart=data.Self;
+        var symbol=this.Data.Symbol;
+        var name=this.Data.Name;
+        var hqchartData={ name:name, symbol:symbol, data:[], ver:2.0 };
+        var bFlowCapital=true; //流通股本
+
+        //字段索引号
+        var date = 0, yclose = 1, open = 2, high = 3, low = 4, close = 5, vol = 6, amount = 7, position=8;
+        var fclose=9, yfclose=10;   //结算价, 前结算价
+        var flowCapital=15;         //流通股本
+        var preClose=null;
+        if (this.Data.KLine && IFrameSplitOperator.IsNonEmptyArray(this.Data.KLine.Data))
+        {
+            var aryData=this.Data.KLine.Data;
+            for(var i=0;i<aryData.length;++i)
+            {
+                var item=aryData[i];
+                var kItem=[];
+
+                var dateTime=this.ParseDateTime(item[this.KLINE_FIELD_ID.DATETIME_ID]);
+                if (!IFrameSplitOperator.IsNumber(dateTime.Date) || dateTime.Date<17990101) continue;
+
+                kItem[date]=dateTime.Date;
+                kItem[yclose]=this.ParseNumber(item[this.KLINE_FIELD_ID.YCLOSE_ID]);
+                kItem[open] = this.ParseNumber(item[this.KLINE_FIELD_ID.OPEN_ID]);
+                kItem[high] = this.ParseNumber(item[this.KLINE_FIELD_ID.HIGH_ID]);
+                kItem[low] = this.ParseNumber(item[this.KLINE_FIELD_ID.LOW_ID]);
+                kItem[close] = this.ParseNumber(item[this.KLINE_FIELD_ID.CLOSE_ID]);
+                kItem[vol] = this.ParseNumber(item[this.KLINE_FIELD_ID.VOL_ID]);
+                kItem[amount] = this.ParseNumber(item[this.KLINE_FIELD_ID.AMOUNT_ID]);
+                kItem[flowCapital]= this.ParseNumber(item[this.KLINE_FIELD_ID.FLOW_CAPITAL_ID]);    //流通股本
+
+                if (!IFrameSplitOperator.IsNumber(kItem[yclose])) kItem[yclose]=preClose;
+
+                preClose=kItem[close];
+
+                //kItem[position];         //持仓(期货)
+                //kItem[fclose];           //结算价(期货)
+                //kItem[yfclose];         //期货前结算价
+
+                hqchartData.data.push(kItem);
+            }
+        }
+        
+        if (hqchart && bFlowCapital) hqchart.FlowCapitalReady=true;
+
+        callback(hqchartData);
+    }
+
+    this.KLine_RequestHistoryMinuteData=function(data, callback,option)
+    {
+        data.PreventDefault=true;
+        var hqchart=data.Self;
+        var symbol=this.Data.Symbol;
+        var name=this.Data.Name;
+        var hqchartData={ name:name, symbol:symbol, data:[], ver:2.0 };
+        var bFlowCapital=true; //流通股本
+
+        //字段索引号
+        var date = 0, yclose = 1, open = 2, high = 3, low = 4, close = 5, vol = 6, amount = 7, time = 8, position=9;
+        var fclose=10, yfclose=11;      //结算价, 前结算价
+        var flowCapital=15;             //流通股本
+            
+        if (this.Data.KLine && IFrameSplitOperator.IsNonEmptyArray(this.Data.KLine.Data))
+        {
+            var aryData=this.Data.KLine.Data;
+            for(var i=0;i<aryData.length;++i)
+            {
+                var item=aryData[i];
+                var kItem=[];
+
+                var dateTime=this.ParseDateTime(item[this.KLINE_FIELD_ID.DATETIME_ID]);
+                if (!IFrameSplitOperator.IsNumber(dateTime.Date) || dateTime.Date<17990101) continue;
+                if (!IFrameSplitOperator.IsNumber(dateTime.Time)) continue;
+
+                kItem[date]=dateTime.Date;
+                kItem[time]=dateTime.Time;
+                kItem[yclose]=this.ParseNumber(item[this.KLINE_FIELD_ID.YCLOSE_ID]);
+                kItem[open] = this.ParseNumber(item[this.KLINE_FIELD_ID.OPEN_ID]);
+                kItem[high] = this.ParseNumber(item[this.KLINE_FIELD_ID.HIGH_ID]);
+                kItem[low] = this.ParseNumber(item[this.KLINE_FIELD_ID.LOW_ID]);
+                kItem[close] = this.ParseNumber(item[this.KLINE_FIELD_ID.CLOSE_ID]);
+                kItem[vol] = this.ParseNumber(item[this.KLINE_FIELD_ID.VOL_ID]);
+                kItem[amount] = this.ParseNumber(item[this.KLINE_FIELD_ID.AMOUNT_ID]);
+                kItem[flowCapital]= this.ParseNumber(item[this.KLINE_FIELD_ID.FLOW_CAPITAL_ID]);    //流通股本
+
+                //kItem[position];         //持仓(期货)
+                //kItem[fclose];           //结算价(期货)
+                //kItem[yfclose];         //期货前结算价
+                
+                hqchartData.data.push(kItem);
+            }
+        }
+        
+        if (hqchart && bFlowCapital) hqchart.FlowCapitalReady=true;
+
+        callback(hqchartData);
+    }
+
+    this.APIIndex=function(data, callback, option)
+    {
+        var request=data.Request;
+        var indexName=request.Data.indexname;   //指标名字
+        
+        var hqchart=data.HQChart;
+        var aryDate=[], aryTime=[], aryVar=[];
+
+        var finder=null;
+        if (IFrameSplitOperator.IsNonEmptyArray(this.Data.AryIndex))
+        {
+            for(var i=0;i<this.Data.AryIndex.length;++i)
+            {
+                var item=this.Data.AryIndex[i];
+                if (item.IndexName==indexName)
+                {
+                    finder=item;
+                    break;
+                }
+            }
+        }
+
+        if (finder)
+        {
+            for(var i=0;i<finder.DateTime.length;++i)
+            {
+                var dateTime = this.ParseDateTime(finder.DateTime[i]);
+                aryDate.push(dateTime.Date);
+                aryTime.push(dateTime.Time);
+            }
+
+            for(var i=0;i<finder.AryData.length;++i)
+            {
+                var outItem=finder.AryData[i];
+
+                if (outItem.Type==0)    //线段
+                {
+                    var out={ name:outItem.Name, type:0, data:outItem.Data, color:outItem.Color };
+                    aryVar.push(out);
+                }
+                    
+            }
+        }
+
+        var apiData=
+        { 
+            code:0, stock:{ name:hqchart.Name, symbol:hqchart.Symbol }, 
+            outdata: { date:aryDate, time:aryTime,  outvar: aryVar } 
+        };
+                
+        console.log('[JSLocalData::APIIndex] apiData ', apiData);
+        callback(apiData);
+    }
+
+
+    //////////////////////////////////////////////////////////////////////////////////
+    this.ParseDateTime = function(strValue)
+    {
+        var result = { Date: null, Time: null };
+
+        if (strValue === undefined || strValue === null || strValue === '')
+            return result;
+
+        // 数值类型直接转字符串，例如 20010101 -> "20010101"
+        var str = String(strValue).trim();
+
+        // 拆分日期和时间，兼容 "2021-01-01 09:30:00"
+        var datePart = str;
+        var timePart = '';
+
+        var sp = str.indexOf(' ');
+        if (sp > 0)
+        {
+            datePart = str.substring(0, sp);
+            timePart = str.substring(sp + 1);
+        }
+
+        // 日期只保留数字，兼容 2021-01-01、2021/01/01、20210101
+        var dateDigits = datePart.replace(/[^0-9]/g, '');
+        if (dateDigits.length >= 8)
+        {
+            result.Date = parseInt(dateDigits.substring(0, 8), 10);
+        }
+
+        // 时间只保留数字，兼容 09:30、09:30:00、0930、093000
+        var timeDigits = timePart.replace(/[^0-9]/g, '');
+        if (timeDigits.length > 0)
+        {
+            result.Time = parseInt(timeDigits, 10);
+        }
+
+        // 兼容 20210101093000 这种 14 位数值或字符串
+        if (result.Date === null && dateDigits.length >= 14)
+        {
+            result.Date = parseInt(dateDigits.substring(0, 8), 10);
+            result.Time = parseInt(dateDigits.substring(8, 14), 10);
+        }
+
+        return result;
+    }
+
+    this.ParseNumber=function(value)
+    {
+        if (IFrameSplitOperator.IsNumber(value)) return value;
+        else if (IFrameSplitOperator.IsString(value)) return parseFloat(value);
+        else return null;
+    }
+}
+
 
 
 
